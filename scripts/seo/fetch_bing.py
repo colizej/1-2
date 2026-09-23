@@ -13,7 +13,8 @@
     python scripts/seo/fetch_bing.py --sites          # только список доступных сайтов
     python scripts/seo/fetch_bing.py --site https://odin-dva.ru/
 
-Ключ берётся из --key → BING_API_KEY → secrets/bing-api-key.txt.
+Ключ берётся из --key → BING_API_KEY → secrets/bing-api-key.txt →
+~/.config/seo-keys/bing-api-key.txt.
 Где взять: bing.com/webmasters → шестерёнка справа вверху → «Доступ к API» → API Key.
 Ключ один на весь аккаунт, отдельный для каждого сайта не нужен.
 
@@ -30,6 +31,9 @@ import sys
 import urllib.parse
 from datetime import date, datetime, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from config import SHARED_KEYS_DIR  # noqa: E402
 
 API = "https://ssl.bing.com/webmaster/api.svc/json"
 
@@ -161,9 +165,10 @@ def resolve_key(explicit):
         return explicit
     if os.environ.get("BING_API_KEY"):
         return os.environ["BING_API_KEY"]
-    keyfile = REPO_ROOT / "secrets" / "bing-api-key.txt"
-    if keyfile.exists():
-        return keyfile.read_text(encoding="utf-8").strip()
+    for keyfile in (REPO_ROOT / "secrets" / "bing-api-key.txt",
+                    SHARED_KEYS_DIR / "bing-api-key.txt"):
+        if keyfile.exists():
+            return keyfile.read_text(encoding="utf-8").strip()
     return None
 
 
@@ -180,6 +185,7 @@ def main():
             "Не задан ключ API.\n"
             "  export BING_API_KEY=...\n"
             "  либо положить его в secrets/bing-api-key.txt\n"
+            f"  или в {SHARED_KEYS_DIR}/bing-api-key.txt\n"
             "Где взять: bing.com/webmasters → шестерёнка справа вверху →\n"
             "«Доступ к API» → API Key"
         )

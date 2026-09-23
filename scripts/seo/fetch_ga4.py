@@ -36,7 +36,7 @@ except ImportError:
     sys.exit("Не установлены зависимости.\n  pip install -r requirements-seo.txt")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from config import EXCLUDE_COUNTRIES  # noqa: E402
+from config import EXCLUDE_COUNTRIES, SHARED_KEYS_DIR  # noqa: E402
 
 SCOPES = ["https://www.googleapis.com/auth/analytics.readonly"]
 
@@ -45,13 +45,15 @@ DEFAULT_PROPERTY_ID = "529871644"   # ресурс «Один Два», пото
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OUT_ROOT = REPO_ROOT / "docs" / "analytics" / "data" / "ga4"
 
-# По убыванию приоритета; первый существующий и берём.
+# По убыванию приоритета; первый существующий и берём: сначала secrets/ проекта,
+# потом общая папка ключей (config.SHARED_KEYS_DIR).
 CREDENTIAL_CANDIDATES = [
     os.environ.get("GOOGLE_APPLICATION_CREDENTIALS"),
     os.environ.get("GSC_CREDENTIALS_FILE"),
     "secrets/google-service-account.json",
     "secrets/ga4-service-account.json",
     "secrets/gsc-service-account.json",
+    SHARED_KEYS_DIR / "google-service-account.json",
 ]
 
 REPORTS = {
@@ -75,6 +77,7 @@ def resolve_credentials(explicit):
     sys.exit(
         "Файл ключа сервис-аккаунта не найден. Положи его в\n"
         "  secrets/google-service-account.json\n"
+        f"  или {SHARED_KEYS_DIR}/google-service-account.json\n"
         "или укажи путь: --credentials / GOOGLE_APPLICATION_CREDENTIALS.\n"
         "Инструкция: docs/analytics/README.md, раздел «Ключи»"
     )

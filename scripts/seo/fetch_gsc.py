@@ -20,7 +20,7 @@
     python scripts/seo/fetch_gsc.py --inspect 100      # + проверить индексацию 100 URL
 
 Ключ берётся из --credentials → GSC_CREDENTIALS_FILE → GOOGLE_APPLICATION_CREDENTIALS →
-secrets/google-service-account.json (тот же сервис-аккаунт обслуживает и GA4 — доступы
+secrets/google-service-account.json → ~/.config/seo-keys/ (тот же сервис-аккаунт обслуживает и GA4 — доступы
 к ним выдаются в двух разных интерфейсах).
 Настройка доступа: docs/analytics/README.md
 """
@@ -44,7 +44,7 @@ except ImportError:
     sys.exit("Не установлены зависимости.\n  pip install -r requirements-seo.txt")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from config import EXCLUDE_COUNTRIES  # noqa: E402
+from config import EXCLUDE_COUNTRIES, SHARED_KEYS_DIR  # noqa: E402
 
 SCOPES = ["https://www.googleapis.com/auth/webmasters.readonly"]
 
@@ -59,15 +59,17 @@ DATA_LAG_DAYS = 3
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OUT_ROOT = REPO_ROOT / "docs" / "analytics" / "data" / "gsc"
 
-# По убыванию приоритета; первый существующий и берём. Всё внутри репозитория:
-# на соседние проекты скрипты не смотрят. Один сервис-аккаунт может обслуживать
-# и GSC, и GA4 — доступы к ним выдаются в двух разных интерфейсах.
+# По убыванию приоритета; первый существующий и берём: сначала secrets/ проекта,
+# потом общая папка ключей (config.SHARED_KEYS_DIR). В соседние проекты скрипты
+# не смотрят. Один сервис-аккаунт может обслуживать и GSC, и GA4 — доступы к ним
+# выдаются в двух разных интерфейсах.
 CREDENTIAL_CANDIDATES = [
     os.environ.get("GSC_CREDENTIALS_FILE"),
     os.environ.get("GOOGLE_APPLICATION_CREDENTIALS"),
     "secrets/google-service-account.json",
     "secrets/gsc-service-account.json",
     "secrets/ga4-service-account.json",
+    SHARED_KEYS_DIR / "google-service-account.json",
 ]
 
 DIMENSIONS = {
@@ -94,6 +96,7 @@ def resolve_credentials(explicit):
     sys.exit(
         "Файл ключа сервис-аккаунта не найден. Положи его в\n"
         "  secrets/google-service-account.json\n"
+        f"  или {SHARED_KEYS_DIR}/google-service-account.json\n"
         "или укажи путь: --credentials / GSC_CREDENTIALS_FILE.\n"
         "Инструкция: docs/analytics/README.md, раздел «Ключи»"
     )
@@ -123,7 +126,11 @@ def list_sites(service):
 
 def detect_sites(service):
     """Какой ресурс odin-dva заведён в этом аккаунте — доменный или с префиксом URL."""
-    found = [s["siteUrl"] for s in list_sites(service) if SITE_HOST in s["siteUrl"]]
+    # Сравниваем хост целиком: по подстроке «j-cube.be» совпадал и поддомен
+    # 3list.j-cube.be, и скрипт молча выгружал чужой ресурс.
+    def host(site_url):
+        return re.sub(r"^(sc-domain:|https?://)", "", site_url).split("/")[0].removeprefix("www.")
+    found = [s["siteUrl"] for s in list_sites(service) if host(s["siteUrl"]) == SITE_HOST]
     if not found:
         print(
             f"  ⚠ Ключ не видит ни одного ресурса с {SITE_HOST}. Беру {FALLBACK_SITE} наугад.\n"

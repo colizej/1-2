@@ -6,6 +6,8 @@
 Промт написан так, чтобы агент сам сходил в API и выяснил идентификаторы, а у тебя
 спросил только то, чего в API нет. Ключи в текст не зашиты намеренно: они аккаунтные
 и открывают доступ ко всем проектам сразу, а промт будет кочевать между папками.
+Лежат они один раз на машину, в `~/.config/seo-keys/`, — копировать их в каждый
+проект не нужно.
 
 Подходит и для статики на GitHub Pages, и для проектов на своём сервере: шаги 1-9
 общие, а всё, что зависит от хостинга, вынесено в отдельные разделы — агент выбирает
@@ -37,28 +39,35 @@ Bing Webmaster Tools и IndexNow. Эталонная реализация со �
 Не спрашивай меня о том, что можно узнать из API или из кода. Проверь сам:
 
 ```bash
+# зависимости и тяжёлые папки в поиск не берём — там сплошь ложные совпадения
+X='--exclude-dir=node_modules --exclude-dir=venv --exclude-dir=.venv --exclude-dir=staticfiles --exclude-dir=dist --exclude-dir=.git'
+
 # какой домен у проекта
-cat CNAME 2>/dev/null; grep -rn 'ALLOWED_HOSTS\|SITE_URL\|canonical' --include='*.py' --include='*.html' . | head
+cat CNAME 2>/dev/null; grep -rn $X 'ALLOWED_HOSTS\|SITE_URL\|canonical' --include='*.py' --include='*.html' --include='*.caddy' --include='Caddyfile' . | head
 
 # какие счётчики уже стоят в разметке
-grep -rn 'gtag\|googletagmanager\|mc\.yandex\|ym(\|msvalidate\|google-site-verification\|yandex-verification' --include='*.html' .
+grep -rn $X 'gtag\|googletagmanager\|mc\.yandex\|ym(\|msvalidate\|google-site-verification\|yandex-verification' --include='*.html' --include='*.js' --include='*.ts' --include='*.tsx' --include='*.jsx' .
 
-# что доступно ключам (пути — ниже, в разделе «Ключи»)
-python3 scripts/seo/fetch_ga4.py --list
-python3 scripts/seo/fetch_metrika.py --list
-python3 scripts/seo/fetch_gsc.py --list
-python3 scripts/seo/fetch_bing.py --sites
+# что доступно ключам — скриптами ЭТАЛОНА: в новом проекте их ещё нет
+E=~/Documents/webApp/1-2
+python3 $E/scripts/seo/fetch_ga4.py --list
+python3 $E/scripts/seo/fetch_metrika.py --list
+python3 $E/scripts/seo/fetch_gsc.py --list
+python3 $E/scripts/seo/fetch_bing.py --sites
 ```
 
 `--list` у GA4 покажет все ресурсы аккаунта, у Метрики — все счётчики, у Bing — все
-подтверждённые сайты. Найди среди них наш по домену. Если ресурс GA4 неоднозначен,
-сверь поток измерения с тем, что стоит в разметке:
+подтверждённые сайты. Найди среди них наш по домену. Не нашёлся — значит, ресурс не
+заведён или доступ не выдан; запиши, чего не хватает, и скажи мне одним списком в
+конце разведки, а не по одному. Если ресурс GA4 неоднозначен, сверь поток измерения
+с тем, что стоит в разметке:
 
 ```python
+from pathlib import Path
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 creds = service_account.Credentials.from_service_account_file(
-    "secrets/google-service-account.json",
+    Path("~/.config/seo-keys/google-service-account.json").expanduser(),
     scopes=["https://www.googleapis.com/auth/analytics.readonly"])
 a = build("analyticsadmin", "v1beta", credentials=creds, cache_discovery=False)
 for s in a.properties().dataStreams().list(parent="properties/<ID>").execute().get("dataStreams", []):
@@ -71,7 +80,7 @@ for s in a.properties().dataStreams().list(parent="properties/<ID>").execute().g
 
 ```bash
 git remote -v                      # GitHub, свой Gitea, что-то ещё
-ls .github/workflows/ deploy/ 2>/dev/null
+ls .github/workflows/ .gitea/workflows/ deploy/ 2>/dev/null
 cat CNAME 2>/dev/null              # есть — почти наверняка GitHub Pages
 ls Containerfile Dockerfile docker-compose.yml manage.py 2>/dev/null
 curl -sI https://<домен>/ | grep -i '^server'
@@ -81,8 +90,11 @@ curl -sI https://<домен>/ | grep -i '^server'
 `Caddy`, `nginx`, отсутствие заголовка — свой сервер, читай «Если проект на своём
 сервере». Разделы в конце файла.
 
-Спрашивай меня только о том, чего в API нет: какой трафик считать своим (см. п. 5)
-и какие действия в приложении измерять целями (см. п. 6).
+Отдельно выясни, **SPA это или обычные страницы**: `react-router`, `vue-router`,
+`history.pushState` в коде фронтенда. От этого зависит п. 4.
+
+Спрашивай меня только о том, чего в API нет: где аудитория сайта (см. п. 5) и какие
+действия в приложении измерять целями (см. п. 6).
 
 ### 2. Перенеси и адаптируй скрипты
 
@@ -103,23 +115,29 @@ curl -sI https://<домен>/ | grep -i '^server'
 
 ### 3. Ключи
 
-Ключи аккаунтные, одни на все проекты, лежат на этой машине:
+Ключи аккаунтные, одни на все проекты. Скрипты ищут их по цепочке: аргумент →
+переменная окружения → `secrets/` проекта → **общая папка `~/.config/seo-keys/`**
+(см. `SHARED_KEYS_DIR` в `config.py`). Поэтому в новый проект ключи не копируются:
+`secrets/` заводится только с `README.md` — на случай, если проекту когда-нибудь
+понадобится свой ключ.
 
-| Что | Откуда взять |
-|---|---|
-| Google (GSC + GA4) | `~/Documents/webApp/1-2/secrets/google-service-account.json` |
-| Яндекс.Метрика | `~/Documents/webApp/1-2/secrets/yandex-metrika-token.txt` |
-| Bing | `~/Documents/webApp/1-2/secrets/bing-api-key.txt` |
-
-**Копировать файлы с ключами тебе, скорее всего, не разрешат — песочница это блокирует.**
-Не обходи запрет. Вместо этого выведи мне готовые команды и попроси выполнить:
+Проверь, что общая папка на месте:
 
 ```bash
-cd <путь до проекта>
-cp ~/Documents/webApp/1-2/secrets/google-service-account.json secrets/
-cp ~/Documents/webApp/1-2/secrets/yandex-metrika-token.txt secrets/
-cp ~/Documents/webApp/1-2/secrets/bing-api-key.txt secrets/
-chmod 600 secrets/*.json secrets/*.txt
+ls -l ~/.config/seo-keys/
+```
+
+Там должны быть `google-service-account.json`, `yandex-metrika-token.txt`,
+`bing-api-key.txt`. Если папки нет — это первая настройка на этой машине.
+**Копировать файлы с ключами тебе, скорее всего, не разрешат — песочница это блокирует.**
+Не обходи запрет. Выведи мне готовые команды и попроси выполнить:
+
+```bash
+mkdir -p ~/.config/seo-keys && chmod 700 ~/.config/seo-keys
+cp ~/Documents/webApp/1-2/secrets/google-service-account.json ~/.config/seo-keys/
+cp ~/Documents/webApp/1-2/secrets/yandex-metrika-token.txt ~/.config/seo-keys/
+cp ~/Documents/webApp/1-2/secrets/bing-api-key.txt ~/.config/seo-keys/
+chmod 600 ~/.config/seo-keys/*
 ```
 
 Пиши команды так, чтобы их можно было вставить как есть, без подстановок. Если
@@ -143,11 +161,26 @@ chmod 600 secrets/*.json secrets/*.txt
 мета-теги подтверждения: `google-site-verification`, `yandex-verification`,
 `msvalidate.01`. Значения спроси у меня, я возьму их в интерфейсах.
 
+**SPA.** Счётчики видят только первую загрузку страницы. Переходы внутри приложения
+через `history.pushState` без ручной отправки не считаются, и аналитика покажет
+одну страницу на визит со стопроцентными отказами. Отправляй хит на смену маршрута:
+`ym(ID, 'hit', url)` и `gtag('event', 'page_view', {page_location: url})`. У GA4 при
+этом проверь, что в потоке не включено «Изменения в истории браузера» (Enhanced
+measurement) — иначе каждый переход посчитается дважды.
+
 ### 5. Свои заходы не считать
 
-На маленьком трафике пара своих открытий переписывает всю картину. Спроси меня,
-из какой страны я захожу, и вырежи её **на уровне API**, а не при чтении отчёта, —
-чтобы в CSV и в `TREND.md` попадали уже чистые цифры. Механика в `config.py`
+На маленьком трафике пара своих открытий переписывает всю картину. Я захожу из
+**Бельгии** (Антверпен, Брюссель), и в эталоне она вырезается **на уровне API**, а не
+при чтении отчёта, — чтобы в CSV и в `TREND.md` попадали уже чистые цифры.
+
+**Но сначала спроси меня, где аудитория сайта.** Если сайт бельгийский — фильтр по
+стране вырежет не меня, а всех посетителей. Тогда оставь списки в `EXCLUDE_COUNTRIES`
+пустыми, напиши в `config.py` почему, а свои заходы предложи отсечь по-другому: в GA4 —
+«Внутренний трафик» по IP (Администратор → Потоки данных → Настроить тег → Определить
+внутренний трафик) и фильтр данных в режиме «Активен»; в Метрике — «Не учитывать мои
+визиты» и фильтр по IP в настройках счётчика. Это делается в интерфейсе, руками —
+дай мне гайд. Механика в `config.py`
 эталона: у каждого сервиса свой формат названий стран (GSC — ISO alpha-3 строчными,
 GA4 — английские названия, Метрика — на языке аккаунта, держи оба варианта).
 Флаг `--include-self` должен отключать фильтр.
@@ -182,7 +215,7 @@ function track(goal, params) {
 там про интерфейс) и после сверь через API:
 
 ```bash
-curl -sS -H "Authorization: OAuth $(cat secrets/yandex-metrika-token.txt)" \
+curl -sS -H "Authorization: OAuth $(cat ~/.config/seo-keys/yandex-metrika-token.txt)" \
   https://api-metrika.yandex.net/management/v1/counter/<ID>/goals
 ```
 
@@ -191,9 +224,9 @@ curl -sS -H "Authorization: OAuth $(cat secrets/yandex-metrika-token.txt)" \
 
 ### 7. Bing и IndexNow
 
-Bing: подтвердить сайт (проще всего импортом из GSC, тогда мета-тег не нужен),
-положить ключ в `secrets/bing-api-key.txt`. Первые 2-3 дня выгрузка пустая — это
-норма, а не поломка.
+Bing: подтвердить сайт (проще всего импортом из GSC, тогда мета-тег не нужен).
+Ключ API один на все сайты аккаунта и уже лежит в `~/.config/seo-keys/`. Первые
+2-3 дня выгрузка пустая — это норма, а не поломка.
 
 IndexNow состоит из двух частей: ключ-файл, по которому поисковик убеждается, что
 заявку шлёт владелец, и собственно отправка списка URL. Ключ генерируется
@@ -228,17 +261,33 @@ IndexNow, разбор `analyze.py`, первый замер с выводами
 ### 9. Проверка
 
 В конце прогони весь набор **без единого флага** — это и есть доказательство, что
-ключи читаются из `secrets/` этого проекта:
+ключи находятся без подсказок:
 
 ```bash
 scripts/seo/weekly.sh
 ```
 
-В выводе проверь, что путь к ключу ведёт внутрь проекта, а не в соседний.
+В выводе проверь строку `Ключ: ...`: путь должен вести в `~/.config/seo-keys/` или в
+`secrets/` этого проекта, но не в соседний проект.
 
 ## Грабли, общие для любого хостинга
 
 Проверь их до того, как начнёшь чинить симптомы.
+
+### Один ресурс GA4 на несколько сайтов
+
+В ресурс могут писать и соседние сайты — например, поддомен, у которого когда-то стоял
+тот же тег. Проверь разбивку по `hostName` (Data API, измерение `hostName`). Если чужие
+хосты есть — заведи в `fetch_ga4.py` список `HOSTS` и фильтруй по нему, как в
+`~/Documents/webApp/jcube/scripts/seo/fetch_ga4.py`. В jcube чужой поддомен давал треть
+сеансов.
+
+### GSC выгружает не тот ресурс
+
+`fetch_gsc.py` выбирает ресурс по `SITE_HOST` и сравнивает хост целиком. Раньше
+сравнение шло по подстроке, и при отсутствии доступа к `j-cube.be` скрипт молча
+выгрузил `3list.j-cube.be`. Если копируешь скрипт из старого проекта — проверь, что в
+`detect_sites` точное сравнение.
 
 ### GSC отдаёт итог, но постранично ноль строк
 
@@ -265,17 +314,8 @@ Google требует у `SoftwareApplication` поле `aggregateRating` или
 
 ### Отчёты Ahrefs
 
-Половина «проблем» — не проблемы. `3XX redirect` и `HTTP to HTTPS redirect` при
-работающей канонизации домена информационные, «чинить» их значит ломать канонизацию.
-`Title tag changed`, `H1 tag changed`, `Pages added to sitemaps` — фиксация наших же
-правок между обходами. Когда сайт лежит, все отчёты Ahrefs описывают один и тот же
-404 с разных сторон — не чини их по отдельности, найди общую причину.
-
-### Правка markdown по якорям
-
-Если правишь документацию скриптом с `t.index(...)` — проверяй, что якорь встречается
-ровно один раз. Заголовок `# Bing Webmaster Tools` совпал с комментарием внутри примера
-команды, и файл задвоился.
+Половина «проблем» — не проблемы. Прежде чем что-то «чинить» по отчёту Ahrefs, прочитай
+раздел «Ahrefs» в `~/Documents/webApp/1-2/docs/analytics/issues.md`.
 
 ## Если проект на GitHub Pages
 
@@ -383,3 +423,5 @@ dig +short A <домен>                          # DNS ведёт куда н�
 - Не выдумывай цифры и не сглаживай выводы: если трафика нет — так и напиши.
 - Не оставляй в отчёте пустые таблицы и фразы вроде «разрыв в 0.0 раза» — на малых
   данных проверяй знаменатели.
+- Правишь markdown скриптом по якорю — проверь, что якорь встречается ровно один раз.
+  Однажды заголовок совпал с комментарием внутри примера команды, и файл задвоился.

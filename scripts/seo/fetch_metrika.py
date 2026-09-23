@@ -19,7 +19,8 @@
     python scripts/seo/fetch_metrika.py --days 90
     python scripts/seo/fetch_metrika.py --list        # счётчики, доступные токену
 
-Токен берётся из --token → YANDEX_METRIKA_TOKEN → secrets/yandex-metrika-token.txt.
+Токен берётся из --token → YANDEX_METRIKA_TOKEN → secrets/yandex-metrika-token.txt →
+~/.config/seo-keys/yandex-metrika-token.txt.
 Как получить — docs/analytics/README.md, раздел «Ключи».
 """
 
@@ -33,7 +34,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from config import EXCLUDE_COUNTRIES  # noqa: E402
+from config import EXCLUDE_COUNTRIES, SHARED_KEYS_DIR  # noqa: E402
 
 API = "https://api-metrika.yandex.net"
 
@@ -41,9 +42,10 @@ DEFAULT_COUNTER = "108311751"  # счётчик odin-dva.ru, стоит в index
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# Только внутри репозитория: на соседние проекты не смотрим.
+# Сначала secrets/ проекта, потом общая папка ключей. В соседние проекты не смотрим.
 TOKEN_CANDIDATES = [
     "secrets/yandex-metrika-token.txt",
+    SHARED_KEYS_DIR / "yandex-metrika-token.txt",
 ]
 OUT_ROOT = REPO_ROOT / "docs" / "analytics" / "data" / "metrika"
 
@@ -96,6 +98,7 @@ def resolve_token(explicit):
     sys.exit(
         "Не задан OAuth-токен Яндекса.\n"
         "  положить его в secrets/yandex-metrika-token.txt\n"
+        f"  или {SHARED_KEYS_DIR}/yandex-metrika-token.txt\n"
         "  либо export YANDEX_METRIKA_TOKEN=...\n"
         "Как получить: docs/analytics/README.md, раздел «Ключи»"
     )
