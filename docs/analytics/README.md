@@ -131,10 +131,17 @@ launchctl print gui/$(id -u)/ru.odin-dva.analytics | grep -E 'state|last exit'
 
 | Идентификатор | Когда | Параметры |
 |---|---|---|
-| `timer_start` | нажат старт тренировки | `exercises` — сколько упражнений |
+| `timer_start` | тап по кругу — отсчёт подготовки пошёл | `exercises` — сколько упражнений |
 | `workout_complete` | тренировка доведена до конца | `duration_sec` — сколько длилась |
+| `workout_abort` | остановлена до конца (стоп или «Назад») | `phase`, `elapsed_sec` |
+| `workout_repeat` | «Повторить» на экране результатов | `exercises` |
 | `workout_create` | создана своя тренировка (не редактирование) | `exercises` |
+| `workout_share` | «Поделиться ссылкой» | `exercises` |
+| `workout_import_link` | тренировка добавлена по ссылке или из «Готовых программ» | `exercises`, `source`: `link` или `programs` |
 | `pwa_install` | приложение установлено | `source`: `banner` или `browser` |
+
+Добавили событие — допишите строку сюда, в [metrika-goals.md](metrika-goals.md) и в
+[../architecture.md](../architecture.md#согласие-и-аналитика).
 
 В GA4 эти события появляются сами. **В Метрике цели нужно завести руками** — API
 создания целей требует прав `metrika:write`, а наш токен только на чтение.
