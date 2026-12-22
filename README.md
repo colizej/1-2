@@ -245,7 +245,7 @@ Google Analytics 4 (property `529871644`, поток `G-1D6J41RLMG`), Яндек
 pip3 install -r requirements-seo.txt
 
 scripts/seo/weekly.sh        # всё разом: выгрузка + разбор
-sh scripts/seo/install-launchd.sh   # то же каждый понедельник в 10:15 (launchd)
+sh scripts/seo/install-launchd.sh   # по желанию: то же каждый понедельник (launchd, сейчас не стоит)
 ```
 
 Свои заходы режутся на уровне API — список стран в `scripts/seo/config.py`,
