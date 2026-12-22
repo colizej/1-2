@@ -1,9 +1,9 @@
 User-agent: *
 Allow: /
 
-# Не индексировать служебные файлы PWA
+# Служебные файлы PWA. static/ открыт намеренно: Google рендерит страницу
+# со стилями и скриптами, и закрытый CSS/JS портит оценку страницы.
 Disallow: /sw.js
-Disallow: /static/
 Disallow: /sounds/
 Disallow: /manifest.json
 
