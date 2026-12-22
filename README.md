@@ -40,6 +40,7 @@
 1-2/
 ├── index.html            # Разметка (5 экранов + bottom sheets + диалог)
 ├── intervalnyj-tajmer.html  # SEO-лендинг
+├── hiit-tajmer.html         # Контент: HIIT 30/30, 40/20, пирамида — с подходами
 ├── tabata-tajmer.html       # Контент: табата 20/10 + 3 готовые табаты
 ├── intervalnaja-trenirovka-doma.html  # Контент: 3 домашние программы
 ├── privacy.html, terms.html # Политика и соглашение
@@ -59,12 +60,14 @@
 │   ├── icon-180.png      # Apple Touch Icon (генерируется)
 │   ├── icon-192.png      # PWA icon (генерируется)
 │   ├── icon-512.png      # PWA icon (генерируется)
-│   └── icon-maskable-512.png  # То же с полями под маску Android (sips, см. ниже)
+│   ├── icon-maskable-512.png  # То же с полями под маску Android (sips, см. ниже)
+│   └── screenshots/      # Кадры для окна установки PWA (manifest.json, генерируются)
 ├── scripts/
 │   ├── check.mjs         # Статические проверки: ссылки, JSON, SW, sitemap, robots
 │   ├── stamp.mjs         # CI: версия SW из хеша коммита, lastmod в sitemap из git
 │   ├── content-workouts.mjs  # Программы контентных страниц → ссылки «Открыть в таймере»
 │   ├── gen-og.js         # SVG → PNG: все иконки + og-image
+│   ├── gen-screenshots.mjs  # Скриншоты приложения для manifest.json (Playwright)
 │   └── seo/              # Выгрузка GSC / GA4 / Метрики / Bing
 ├── tests/                # Playwright: таймер, навигация, импорт, согласие
 ├── docs/
@@ -136,6 +139,12 @@ make og  # → icons/og-image.png, icon-512.png, icon-192.png, icon-180.png, fav
 
 Генератор: `scripts/gen-og.js` (Node.js + `@resvg/resvg-js`).
 
+Скриншоты для окна установки (`manifest.json` → `screenshots`: четыре narrow для
+телефона, один wide для компьютера) снимает `node scripts/gen-screenshots.mjs` — на
+готовых программах и остановленных часах, кадры каждый раз одинаковые. Переснять после
+заметных правок интерфейса. `check.mjs` сверяет, что размеры файлов совпадают с
+заявленными в манифесте — иначе Chrome молча покажет обычное окно.
+
 Maskable-иконка — это `icon-512.png`, уменьшенная до 400 px и дополненная полями
 цвета фона до 512: кольцо логотипа попадает в безопасную зону маски (круг 80%).
 Пересобрать после смены логотипа:
@@ -166,10 +175,16 @@ sips -p 512 512 --padColor 0A0A0F icons/icon-maskable-512.png
 5. **Результаты** — конфетти, статистика сессии, лог по упражнениям
 6. **Прогресс тренировок** — карточки по тренировкам → таблица всех сессий с временем и датами
 
+**Подходы.** `sets` — сколько раз пройти весь список упражнений, `setRest` — отдых между
+подходами (заменяет отдых последнего упражнения подхода). Таймер идёт по сквозному
+номеру раунда `0 … exercises.length × sets − 1`; вся арифметика — в `restAfterRound()`
+и `workoutTotalSec()`. У старых тренировок полей нет — это один подход.
+
 ## Ссылка на тренировку
 
 `buildShareUrl(w)` кладёт тренировку в `?w=` как base64url от компактного JSON
-(`{v,n,p,e:[[имя,работа,отдых]…],md,mm,i}`); десять упражнений — около 400 символов,
+(`{v,n,p,e:[[имя,работа,отдых]…],md,mm,i,s?,sr?}`; `s`/`sr` — подходы и отдых между
+ними, только если подходов больше одного); десять упражнений — около 400 символов,
 лимит 6000. Музыка в ссылку не попадает, только флаги «тишина»/«только бип».
 На входе `handleShareLink()` разбирает параметр, прогоняет через `sanitizeWorkout()`,
 чистит адрес (`replaceState`) и показывает диалог «Добавить тренировку?». Шаринг —
@@ -224,7 +239,7 @@ Service Worker кладёт в precache только оболочку и чет�
 | Файл | Назначение |
 |------|-----------|
 | `robots.txt` | Разрешает всё, кроме `sw.js`, `sounds/`, `manifest.json`. `static/` открыт намеренно — Google рендерит страницу со стилями и скриптами |
-| `sitemap.xml` | Шесть записей: `/`, `/intervalnyj-tajmer.html`, `/tabata-tajmer.html`, `/intervalnaja-trenirovka-doma.html`, `/privacy.html`, `/terms.html`; `lastmod` проставляет CI из `git log` |
+| `sitemap.xml` | Семь записей: `/`, `/intervalnyj-tajmer.html`, `/hiit-tajmer.html`, `/tabata-tajmer.html`, `/intervalnaja-trenirovka-doma.html`, `/privacy.html`, `/terms.html`; `lastmod` проставляет CI из `git log` |
 | `<meta name="description">` | Ключевая фраза для поисковиков, включает интервальные, силовые, кардио, офлайн |
 | `<title>` | «ОДИН·ДВА — таймер для интервальных и круговых тренировок» |
 | `<ключ>.txt` в корне | Подтверждение домена для IndexNow — трогать нельзя |
