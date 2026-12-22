@@ -29,6 +29,47 @@
       "purpose": "maskable"
     }
   ],
-  "categories": ["health", "fitness", "sports"],
+  "screenshots": [
+    {
+      "src": "icons/screenshots/narrow-1-home.jpg",
+      "sizes": "780x1688",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "Ваши тренировки и прогресс на главном экране"
+    },
+    {
+      "src": "icons/screenshots/narrow-2-detail.jpg",
+      "sizes": "780x1688",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "Тренировка: упражнения, время работы и отдыха, подходы"
+    },
+    {
+      "src": "icons/screenshots/narrow-3-timer.jpg",
+      "sizes": "780x1688",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "Таймер во время интервала работы"
+    },
+    {
+      "src": "icons/screenshots/narrow-4-create.jpg",
+      "sizes": "780x1688",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "Конструктор: своё время для каждого упражнения и подходы"
+    },
+    {
+      "src": "icons/screenshots/wide-1-home.jpg",
+      "sizes": "1280x800",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "ОДИН·ДВА на компьютере"
+    }
+  ],
+  "categories": [
+    "health",
+    "fitness",
+    "sports"
+  ],
   "lang": "ru"
 }
