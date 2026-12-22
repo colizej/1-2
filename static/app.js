@@ -961,7 +961,11 @@ document.getElementById('sheet-delete').addEventListener('click', () => {
   const w = detailWorkout;
   closeGearSheet();
   setTimeout(() => {
-    showConfirm(`Удалить «${w.name}»?`, () => {
+    const n = historyCountFor(w);
+    // Журнал тренировок — отдельно от самой тренировки: удаление программы не стирает
+    // то, что уже сделано. Но говорим об этом прямо, иначе выглядит как недоделка.
+    const note = n ? `\nИстория (${plural(n, 'сессия', 'сессии', 'сессий')}) останется в «Прогрессе» — удалить её можно там.` : '';
+    showConfirm(`Удалить «${w.name}»?${note}`, () => {
       deleteAllMusicBlobs(w.id);
       deleteWorkout(w.id);
       goHome();
@@ -1217,8 +1221,26 @@ function deleteHistoryItem(id) {
   saveHistory(history);
 }
 
+/** Сколько записей в «Прогрессе» у тренировки (история ведётся по id тренировки). */
+function historyCountFor(workout) {
+  const key = historyGroupKey({ workoutId: workout.id, workoutName: workout.name });
+  return loadHistory().filter(item => historyGroupKey(item) === key).length;
+}
+
+function deleteHistoryGroup(key) {
+  saveHistory(loadHistory().filter(item => historyGroupKey(item) !== key));
+}
+
 function openProgressDetail(group) {
   progressDetailWorkout = group.key;
+  document.getElementById('btn-pdet-clear').onclick = () => {
+    showConfirm(`Удалить всю историю «${group.name}»?\n${plural(group.sessions.length, 'запись', 'записи', 'записей')} — без возможности восстановить.`, () => {
+      deleteHistoryGroup(group.key);
+      renderProgress();
+      goHome();
+      showToast('История удалена');
+    });
+  };
 
   document.getElementById('pdet-header-icon').innerHTML = workoutIcon(group.icon, 20);
   document.getElementById('pdet-header-name').textContent = group.name;

@@ -145,6 +145,30 @@ test.describe('навигация и данные', () => {
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('odindva_workouts')).length)).toBe(1);
   });
 
+  test('удаление тренировки: предупреждает, что история остаётся; историю можно стереть целиком', async ({ page }) => {
+    await page.addInitScript((id) => {
+      const h = [1, 2].map(i => ({ id: i, workoutId: id, workoutName: 'Тестовая', icon: 'zap', rounds: 2, exercises: 2,
+        totalTime: 20, log: [], date: `2026-12-2${i}T10:00:00Z` }));
+      localStorage.setItem('odindva_history', JSON.stringify(h));
+    }, WORKOUT.id);
+    await openApp(page, { fakeClock: false });
+    await page.locator('.workout-card').first().click();
+    await page.click('#btn-detail-gear');
+    await page.click('#sheet-delete');
+    await expect(page.locator('#confirm-msg')).toContainText('История (2 сессии) останется в «Прогрессе»');
+    await page.click('#confirm-ok');
+    await expect(page.locator('.workout-card')).toHaveCount(0);
+    await expect(page.locator('.progress-card')).toHaveCount(1);
+
+    await page.locator('.progress-card').click();
+    await page.click('#btn-pdet-clear');
+    await expect(page.locator('#confirm-msg')).toContainText('Удалить всю историю «Тестовая»?');
+    await page.click('#confirm-ok');
+    await expect(page.locator('#screen-home')).toHaveClass(/active/);
+    await expect(page.locator('.progress-card')).toHaveCount(0);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('odindva_history')))).toEqual([]);
+  });
+
   test('шторка «О приложении»: из футера и из карточки «Все программы», закрывается', async ({ page }) => {
     await openApp(page, { fakeClock: false });
     await expect(page.locator('#about-sheet')).toBeHidden();

@@ -1826,6 +1826,21 @@ html, body {
   letter-spacing: 0.05em;
 }
 
+.pdet-clear-btn {
+  display: block;
+  margin: 20px auto 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  background: none;
+  border: 1px solid rgba(255, 111, 132, 0.35);
+  border-radius: 22px;
+  color: var(--accent2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pdet-clear-btn:active { background: rgba(255, 111, 132, 0.12); }
 .pdet-table-wrap {
   border: 1px solid var(--border);
   border-radius: var(--radius);
