@@ -36,10 +36,10 @@ jobs:
     # разработчика), а 1.57 не умеет ставить браузер на Ubuntu 26.04.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
       - name: Статические проверки (ссылки, JSON, SW, sitemap)
@@ -47,7 +47,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Браузерные тесты
         run: npx playwright test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report
@@ -61,11 +61,11 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # даты последних правок для sitemap берутся из git log
 
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
 
       # Список исключений, а не включений: новая страница попадёт на сайт сама,
       # без правки этого файла. Забыть добавить страницу проще, чем забыть
@@ -101,12 +101,12 @@ jobs:
       - name: Проставить версию SW и даты в sitemap
         run: node scripts/stamp.mjs _site "${GITHUB_SHA::8}"
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
       # IndexNow: сказать Bing и Яндексу, что страницы изменились, не дожидаясь
       # планового обхода. Ключ лежит в корне сайта отдельным файлом — так протокол
