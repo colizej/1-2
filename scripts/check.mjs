@@ -40,9 +40,27 @@ for (const f of files.filter(f => f.endsWith('.js'))) {
 }
 
 // --- JSON ------------------------------------------------------------------
-for (const name of ['manifest.json']) {
-  try { JSON.parse(readFileSync(join(ROOT, name), 'utf8')); }
-  catch (e) { fail(`${name}: невалидный JSON — ${e.message}`); }
+let manifest = null;
+try { manifest = JSON.parse(readFileSync(join(ROOT, 'manifest.json'), 'utf8')); }
+catch (e) { fail(`manifest.json: невалидный JSON — ${e.message}`); }
+// Иконки и скриншоты манифеста: файл есть и размер совпадает с заявленным (иначе
+// Chrome молча не покажет расширенное окно установки)
+function imageSize(file) {
+  const b = readFileSync(file);
+  if (b[0] === 0x89 && b[1] === 0x50) return `${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`;      // PNG
+  for (let i = 2; i < b.length - 9;) {                                                        // JPEG: ищем SOF
+    if (b[i] !== 0xff) { i++; continue; }
+    const marker = b[i + 1], len = b.readUInt16BE(i + 2);
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return `${b.readUInt16BE(i + 7)}x${b.readUInt16BE(i + 5)}`;
+    i += 2 + len;
+  }
+  return null;
+}
+for (const img of manifest ? [...(manifest.icons || []), ...(manifest.screenshots || [])] : []) {
+  const file = join(ROOT, img.src);
+  if (!existsSync(file)) { fail(`manifest.json: нет файла ${img.src}`); continue; }
+  const real = imageSize(file);
+  if (real && img.sizes && real !== img.sizes) fail(`manifest.json: ${img.src} — заявлено ${img.sizes}, на деле ${real}`);
 }
 
 // --- HTML: ld+json и локальные ссылки --------------------------------------
@@ -117,7 +135,8 @@ for (const f of htmlFiles) {
     try {
       const d = JSON.parse(Buffer.from(m[1], 'base64url').toString('utf8'));
       const ok = d.v === 1 && typeof d.n === 'string' && Array.isArray(d.e) && d.e.length > 0 &&
-        d.e.every(x => Array.isArray(x) && typeof x[0] === 'string' && x[1] > 0 && x[2] >= 0);
+        d.e.every(x => Array.isArray(x) && typeof x[0] === 'string' && x[1] > 0 && x[2] >= 0) &&
+        (d.s === undefined || (Number.isInteger(d.s) && d.s >= 2 && d.s <= 10 && d.sr >= 0 && d.sr <= 300));
       if (!ok) fail(`${rel(f)}: ?w=-ссылка не по схеме (${(d.n || '?')})`);
       if (`https://odin-dva.ru/?w=${m[1]}`.length > 6000) fail(`${rel(f)}: ?w=-ссылка длиннее 6000 символов`);
     } catch (e) { fail(`${rel(f)}: ?w=-ссылка не разбирается — ${e.message}`); }

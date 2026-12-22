@@ -24,6 +24,16 @@ test.describe('ссылка на тренировку', () => {
     expect(url).toMatch(/^https:\/\/odin-dva\.ru\/\?w=[A-Za-z0-9_-]+$/);
   });
 
+  test('подходы переживают ссылку, а ссылка без подходов не меняется', async ({ page }) => {
+    await openApp(page, { fakeClock: false });
+    const r = await page.evaluate((w) => {
+      const plain = JSON.parse(atob(encodeShare(w).replace(/-/g, '+').replace(/_/g, '/')));
+      const back = decodeShare(encodeShare({ ...w, sets: 3, setRest: 45 }));
+      return { hasS: 's' in plain, sets: back.sets, setRest: back.setRest, oneSet: decodeShare(encodeShare(w)).sets };
+    }, WORKOUT);
+    expect(r).toEqual({ hasS: false, sets: 3, setRest: 45, oneSet: 1 });
+  });
+
   test('открытие /?w= предлагает добавить тренировку и чистит адрес', async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem('odindva_consent', 'no');

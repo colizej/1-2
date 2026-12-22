@@ -95,6 +95,31 @@ test.describe('навигация и данные', () => {
     await expect(page.locator('.workout-card-meta')).toContainText('2 упражнения');
   });
 
+  test('создание тренировки с подходами: степперы и сохранение', async ({ page }) => {
+    await openApp(page, { workouts: [], fakeClock: false });
+    await page.click('#btn-open-create');
+    await page.click('#settings-new-workout');
+    await page.fill('#workout-name', 'Круги');
+    await page.click('#btn-add-exercise');
+    await expect(page.locator('#row-setRest')).toBeHidden();
+    await page.click('[data-target="sets"][data-dir="1"]');
+    await page.click('[data-target="sets"][data-dir="1"]');
+    await expect(page.locator('#val-sets')).toHaveText('3');
+    await expect(page.locator('#row-setRest')).toBeVisible();
+    await page.click('[data-target="setRest"][data-dir="-1"]');
+    await expect(page.locator('#val-setRest')).toHaveText('0:45');
+    await page.click('#btn-save-workout');
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('odindva_workouts'))[0]);
+    expect(saved).toMatchObject({ name: 'Круги', sets: 3, setRest: 45 });
+
+    // Редактирование подхватывает подходы
+    await page.locator('.workout-card').first().click();
+    await page.click('#btn-detail-gear');
+    await page.click('#sheet-edit');
+    await expect(page.locator('#val-sets')).toHaveText('3');
+    await expect(page.locator('#val-setRest')).toHaveText('0:45');
+  });
+
   test('баннер согласия: без ответа счётчики не грузятся, после «Принять» — грузятся', async ({ page }) => {
     const requests = [];
     await page.route(/mc\.yandex\.ru|googletagmanager\.com/, (route) => {

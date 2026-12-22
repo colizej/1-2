@@ -667,6 +667,9 @@ html, body {
 }
 
 .setting-row:last-child { border-bottom: none; }
+.setting-row[hidden] { display: none; }
+.setting-row:has(+ .setting-row[hidden]:last-child) { border-bottom: none; }
+.setting-hint { display: block; font-size: 12px; color: var(--text-muted, rgba(240,240,248,0.5)); margin-top: 2px; }
 
 .stepper {
   display: flex;

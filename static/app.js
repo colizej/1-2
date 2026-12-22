@@ -405,6 +405,7 @@ const timer = {
   currentExIdx: 0,
   phase: 'idle',     // idle | prep | work | rest | done
   timeLeft: 0,
+  phaseTotal: 0,     // длительность текущей фазы — для заполнения круга
   prepLeft: 0,
   totalElapsed: 0,
   intervalId: null,
@@ -420,6 +421,8 @@ const LIMITS = {
   duration: { min: 5, max: 1200, def: 30 },
   rest:     { min: 0, max: 300,  def: 15 },
   prepTime: { min: 3, max: 30,   def: 3 },
+  sets:     { min: 1, max: 10,   def: 1 },
+  setRest:  { min: 0, max: 300,  def: 60 },
   name:     80,
 };
 
@@ -427,6 +430,48 @@ function clampNum(v, { min, max, def }) {
   const n = Number(v);
   if (!Number.isFinite(n)) return def;
   return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+/* ===== ПОДХОДЫ =====
+   sets — сколько раз пройти весь список упражнений, setRest — отдых между
+   подходами: он заменяет отдых после последнего упражнения подхода. После
+   последнего подхода — обычный отдых упражнения, как без подходов. Раунд —
+   сквозной номер интервала работы: 0 … exercises.length × sets − 1. */
+const workoutSets = (w) => Math.max(1, w.sets || 1);
+const totalRounds = (w) => w.exercises.length * workoutSets(w);
+const exDuration = (w, ex) => (ex && ex.duration) || w.work || 0;
+const exRest = (w, ex) => (ex && ex.rest !== undefined ? ex.rest : w.rest) || 0;
+
+/** Отдых после раунда roundIdx и признак, что это отдых между подходами. */
+function restAfterRound(w, roundIdx) {
+  const n = w.exercises.length;
+  const exIdx = roundIdx % n;
+  const betweenSets = exIdx === n - 1 && Math.floor(roundIdx / n) < workoutSets(w) - 1;
+  return betweenSets
+    ? { rest: w.setRest || 0, betweenSets: true }
+    : { rest: exRest(w, w.exercises[exIdx]), betweenSets: false };
+}
+
+/** Полная длительность тренировки в секундах, вместе с подготовкой. */
+function workoutTotalSec(w) {
+  let total = w.prepTime || 0;
+  for (let r = 0, n = totalRounds(w); r < n; r++) {
+    total += exDuration(w, w.exercises[r % w.exercises.length]) + restAfterRound(w, r).rest;
+  }
+  return total;
+}
+
+/** «8 упражнений» или «8 упражнений × 3». */
+function exercisesSummary(w) {
+  const base = plural(w.exercises.length, 'упражнение', 'упражнения', 'упражнений');
+  return workoutSets(w) > 1 ? `${base} × ${workoutSets(w)}` : base;
+}
+
+function roundLabel(w, roundIdx) {
+  const n = w.exercises.length;
+  const pos = `${(roundIdx % n) + 1}/${n}`;
+  // С подходами — коротко: длинная строка выталкивает название тренировки в шапке
+  return workoutSets(w) > 1 ? `Подход ${Math.floor(roundIdx / n) + 1}/${workoutSets(w)} · ${pos}` : `Упражнение ${pos}`;
 }
 
 /**
@@ -462,6 +507,8 @@ function sanitizeWorkout(raw, { keepMusic = false } = {}) {
     work: clampNum(raw.work, LIMITS.duration),
     rest: clampNum(raw.rest, LIMITS.rest),
     prepTime: clampNum(raw.prepTime, LIMITS.prepTime),
+    sets:     clampNum(raw.sets, LIMITS.sets),
+    setRest:  clampNum(raw.setRest, LIMITS.setRest),
     musicDisabled:  !!raw.musicDisabled,
     musicMutedWork: !!raw.musicMutedWork,
     musicMutedRest: !!raw.musicMutedRest,
@@ -598,13 +645,12 @@ function renderHome() {
     card.setAttribute('role', 'button');
     card.tabIndex = 0;
     card.style.animationDelay = `${i * 0.05}s`;
-    const exCount = w.exercises.length;
-    const total = (w.prepTime || 0) + w.exercises.reduce((s, ex) => s + (ex.duration || 0) + (ex.rest || 0), 0);
+    const total = workoutTotalSec(w);
     card.innerHTML = `
       <div class="workout-card-icon">${workoutIcon(w.icon)}</div>
       <div class="workout-card-info">
         <div class="workout-card-name">${escHtml(w.name)}</div>
-        <div class="workout-card-meta">${plural(exCount, 'упражнение', 'упражнения', 'упражнений')} · ${fmtMin(total)} итого</div>
+        <div class="workout-card-meta">${exercisesSummary(w)} · ${fmtMin(total)} итого</div>
       </div>
       <div class="workout-card-arrow">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
@@ -649,12 +695,7 @@ function openDetail(w) {
     exList.appendChild(row);
   });
   // Total time row
-  const prepTime = w.prepTime || 0;
-  const totalSec = prepTime + w.exercises.reduce((sum, ex) => {
-    const dur = ex.duration || w.work;
-    const rst = ex.rest !== undefined ? ex.rest : w.rest;
-    return sum + dur + rst;
-  }, 0);
+  const totalSec = workoutTotalSec(w);
   let totalRow = document.getElementById('detail-total-row');
   if (!totalRow) {
     totalRow = document.createElement('div');
@@ -662,7 +703,9 @@ function openDetail(w) {
     totalRow.className = 'detail-total-row';
     exList.after(totalRow);
   }
-  totalRow.textContent = `Итого ${fmtTotalTime(totalSec)}`;
+  totalRow.textContent = workoutSets(w) > 1
+    ? `${plural(workoutSets(w), 'подход', 'подхода', 'подходов')}, отдых между ними ${fmtSec(w.setRest || 0)} · итого ${fmtTotalTime(totalSec)}`
+    : `Итого ${fmtTotalTime(totalSec)}`;
 
   makeSortable(exList, '.detail-exercise-row', '.detail-ex-drag', () => {
     const items = [...exList.querySelectorAll('.detail-exercise-row')];
@@ -804,6 +847,9 @@ function encodeShare(w) {
     md: w.musicDisabled ? 1 : 0,
     mm: [w.musicMutedWork ? 1 : 0, w.musicMutedRest ? 1 : 0, w.musicMutedFin ? 1 : 0],
     i: w.icon,
+    // Подходы — только если их больше одного: ссылки на обычные тренировки не меняются,
+    // а старая версия приложения просто пройдёт один подход
+    ...(workoutSets(w) > 1 ? { s: workoutSets(w), sr: w.setRest || 0 } : {}),
   }));
 }
 
@@ -823,6 +869,8 @@ function decodeShare(str) {
       musicMutedRest: !!mm[1],
       musicMutedFin:  !!mm[2],
       icon: data.i,
+      sets: data.s,
+      setRest: data.sr,
     });
   } catch { return null; }
 }
@@ -862,7 +910,8 @@ document.getElementById('sheet-share').addEventListener('click', async () => {
 /** Открыли сайт по ссылке с ?w= — предложить добавить тренировку. */
 /** Что делает тренировку той же самой: название, подготовка и упражнения. */
 function workoutSignature(w) {
-  return JSON.stringify([w.name, w.prepTime || 0, w.exercises.map(e => [e.name, e.duration, e.rest])]);
+  return JSON.stringify([w.name, w.prepTime || 0, w.exercises.map(e => [e.name, e.duration, e.rest]),
+    workoutSets(w), workoutSets(w) > 1 ? w.setRest || 0 : 0]);
 }
 
 function handleShareLink() {
@@ -885,9 +934,8 @@ function handleShareLink() {
     showToast('Эта тренировка уже в списке');
     return;
   }
-  const total = (w.prepTime || 0) + w.exercises.reduce((s, ex) => s + ex.duration + ex.rest, 0);
   showConfirm(
-    `Добавить тренировку «${w.name}»?\n${plural(w.exercises.length, 'упражнение', 'упражнения', 'упражнений')} · ${fmtTotalTime(total)}`,
+    `Добавить тренировку «${w.name}»?\n${exercisesSummary(w)} · ${fmtTotalTime(workoutTotalSec(w))}`,
     () => {
       while (state.workouts.some(x => String(x.id) === String(w.id))) w.id += 1;
       state.workouts.unshift(w);
@@ -947,7 +995,8 @@ document.getElementById('btn-start-workout').addEventListener('click', () => {
 
 /* ===== EDIT WORKOUT ===== */
 function openEditScreen(w) {
-  formSettings = { intervals: 0, work: w.work || 30, rest: w.rest || 15, prepTime: w.prepTime || 3 };
+  formSettings = { intervals: 0, work: w.work || 30, rest: w.rest || 15, prepTime: w.prepTime || 3,
+    sets: workoutSets(w), setRest: w.setRest !== undefined ? w.setRest : LIMITS.setRest.def };
   formExercises = [];
   resetFormMusic();
   formMusicDisabled = w.musicDisabled || false;
@@ -1162,7 +1211,8 @@ function openProgressDetail(group) {
 }
 
 /* ===== CREATE WORKOUT ===== */
-let formSettings = { intervals: 0, work: 30, rest: 15, prepTime: 3 };
+const FORM_DEFAULTS = { intervals: 0, work: 30, rest: 15, prepTime: 3, sets: 1, setRest: 60 };
+let formSettings = { ...FORM_DEFAULTS };
 let formExercises = [];
 const formMusic = {
   work:     { blob: null, action: null },
@@ -1317,7 +1367,7 @@ function setFormMusicUI(phase, name) {
 });
 
 function openCreateScreen() {
-  formSettings = { intervals: 0, work: 30, rest: 15, prepTime: 3 };
+  formSettings = { ...FORM_DEFAULTS };
   formExercises = [];
   resetFormMusic();
   formMusicDisabled = false;
@@ -1334,6 +1384,9 @@ function openCreateScreen() {
 
 function updateStepperDisplay() {
   document.getElementById('val-prepTime').textContent = formSettings.prepTime;
+  document.getElementById('val-sets').textContent = formSettings.sets;
+  document.getElementById('val-setRest').textContent = fmtSec(formSettings.setRest);
+  document.getElementById('row-setRest').hidden = formSettings.sets <= 1;
 }
 
 function addExercise(name = '', duration = null, rest = null, silent = false) {
@@ -1587,6 +1640,8 @@ function saveWorkout() {
         work: formSettings.work,
         rest: formSettings.rest,
         prepTime: formSettings.prepTime,
+        sets:     formSettings.sets,
+        setRest:  formSettings.setRest,
         musicDisabled:     formMusicDisabled,
         musicMutedWork:    formMusicMuted.work,
         musicMutedRest:    formMusicMuted.rest,
@@ -1624,6 +1679,8 @@ function saveWorkout() {
     work: formSettings.work,
     rest: formSettings.rest,
     prepTime: formSettings.prepTime,
+    sets:     formSettings.sets,
+    setRest:  formSettings.setRest,
     musicDisabled:     formMusicDisabled,
     musicMutedWork:    formMusicMuted.work,
     musicMutedRest:    formMusicMuted.rest,
@@ -1689,7 +1746,7 @@ function startWorkout(workout) {
   if (workoutUsesDemo(workout)) ensureDemoMusic();
 
   document.getElementById('timer-workout-name').textContent = workout.name;
-  document.getElementById('timer-round-label').textContent = `Упражнение 1/${workout.exercises.length}`;
+  document.getElementById('timer-round-label').textContent = roundLabel(workout, 0);
   renderIntervalDots(workout.exercises.length);
   setCircleProgress(0);
   setCircleColor('work');
@@ -1932,20 +1989,21 @@ function startRound(roundIdx) {
   const exCount = workout.exercises.length;
   if (!exCount) { finishWorkout(); return; }
   const exIdx = roundIdx % exCount;
+  const setIdx = Math.floor(roundIdx / exCount);
   timer.currentExIdx = exIdx;
 
-  const roundLabel = `Упражнение ${roundIdx + 1}/${exCount}`;
-  document.getElementById('timer-round-label').textContent = roundLabel;
+  document.getElementById('timer-round-label').textContent = roundLabel(workout, roundIdx);
 
-  updateDots(roundIdx);
+  updateDots(exIdx);
   setCircleColor('work');
   updateExerciseLabel((workout.exercises[exIdx] || {}).name || '—', 'work');
   document.getElementById('circle-pulse').classList.add('beat');
 
   timer.phase = 'work';
-  const exDur = (workout.exercises[exIdx] && workout.exercises[exIdx].duration) || workout.work;
+  const exDur = exDuration(workout, workout.exercises[exIdx]);
   timer.timeLeft = exDur;
-  timer.log.push({ round: roundIdx + 1, exercise: workout.exercises[exIdx].name, phase: 'work', duration: exDur });
+  timer.phaseTotal = exDur;
+  timer.log.push({ round: exIdx + 1, set: setIdx + 1, exercise: workout.exercises[exIdx].name, phase: 'work', duration: exDur });
 
   vibrate([50, 30, 50]);
   beepGo();
@@ -1980,16 +2038,8 @@ function runTick() {
 function renderTimer() {
   const workout = timer.workout;
   if (!workout) return;
-  let total;
-  if (timer.phase === 'work') {
-    const exIdx = timer.currentExIdx || 0;
-    total = (workout.exercises[exIdx] && workout.exercises[exIdx].duration) || workout.work;
-  } else if (timer.phase === 'rest') {
-    const exIdx = timer.currentExIdx || 0;
-    total = (workout.exercises[exIdx] && workout.exercises[exIdx].rest !== undefined)
-      ? workout.exercises[exIdx].rest
-      : workout.rest;
-  } else return;
+  if (timer.phase !== 'work' && timer.phase !== 'rest') return;
+  const total = timer.phaseTotal || 0;
 
   const timeEl = document.getElementById('circle-time');
   timeEl.textContent = fmtSec(timer.timeLeft);
@@ -2015,15 +2065,18 @@ function onPhaseEnd() {
 
   if (timer.phase === 'work') {
     // Was working → go to rest
-    const exRest = (workout.exercises[timer.currentExIdx] && workout.exercises[timer.currentExIdx].rest !== undefined)
-      ? workout.exercises[timer.currentExIdx].rest
-      : workout.rest;
-    if (exRest > 0) {
+    const { rest, betweenSets } = restAfterRound(workout, timer.currentRound);
+    if (rest > 0) {
+      const n = workout.exercises.length;
       timer.phase = 'rest';
-      timer.timeLeft = exRest;
+      timer.timeLeft = rest;
+      timer.phaseTotal = rest;
       setCircleColor('rest');
-      updateExerciseLabel((workout.exercises[timer.currentExIdx] || {}).name || '—', 'rest');
-      timer.log.push({ round: timer.currentRound + 1, exercise: 'Отдых', phase: 'rest', duration: exRest });
+      updateExerciseLabel(betweenSets
+        ? `Дальше подход ${Math.floor(timer.currentRound / n) + 2}/${workoutSets(workout)}`
+        : (workout.exercises[timer.currentExIdx] || {}).name || '—', 'rest');
+      timer.log.push({ round: timer.currentExIdx + 1, set: Math.floor(timer.currentRound / n) + 1,
+        exercise: betweenSets ? 'Отдых между подходами' : 'Отдых', phase: 'rest', duration: rest });
       beepGo();
       playPhaseMusic(workout.id, 'rest');
       showSkipBtn();
@@ -2040,7 +2093,7 @@ function afterRest() {
   const workout = timer.workout;
   const nextRound = timer.currentRound + 1;
 
-  if (nextRound >= workout.exercises.length) {
+  if (nextRound >= totalRounds(workout)) {
     finishWorkout();
   } else {
     startRound(nextRound);
@@ -2066,7 +2119,8 @@ function showResults() {
 
   document.getElementById('results-subtitle').textContent = workout.name;
   document.getElementById('res-time').textContent = fmtMin(timer.totalElapsed);
-  document.getElementById('res-exercises').textContent = workout.exercises.length;
+  document.getElementById('res-exercises').textContent = totalRounds(workout);
+  const withSets = workoutSets(workout) > 1;
 
   const logEl = document.getElementById('results-log');
   logEl.innerHTML = '';
@@ -2074,7 +2128,7 @@ function showResults() {
     const row = document.createElement('div');
     row.className = 'log-entry';
     row.innerHTML = `
-      <span class="log-name">Упражнение ${entry.round} · ${escHtml(entry.exercise)}</span>
+      <span class="log-name">${withSets && entry.set ? `Подход ${entry.set} · ` : ''}Упражнение ${entry.round} · ${escHtml(entry.exercise)}</span>
       <span class="log-time">${fmtSec(entry.duration)}</span>
     `;
     logEl.appendChild(row);
@@ -2087,9 +2141,9 @@ function showResults() {
     workoutId: workout.id,
     workoutName: workout.name,
     icon: workout.icon || 'zap',
-    rounds: workout.exercises.length,
+    rounds: totalRounds(workout),
     totalTime: timer.totalElapsed,
-    exercises: workout.exercises.length,
+    exercises: totalRounds(workout),
     log: [...timer.log],
     date: new Date().toISOString(),
   });
@@ -2154,9 +2208,9 @@ document.getElementById('btn-results-repeat').addEventListener('click', () => {
 document.querySelectorAll('.step-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     const target = btn.dataset.target;
-    const dir = parseInt(btn.dataset.dir);
-    const mins = { intervals: 1, prepTime: LIMITS.prepTime.min };
-    const maxs = { intervals: 30, prepTime: LIMITS.prepTime.max };
+    const dir = parseInt(btn.dataset.dir) * parseInt(btn.dataset.step || '1');
+    const mins = { intervals: 1, prepTime: LIMITS.prepTime.min, sets: LIMITS.sets.min, setRest: LIMITS.setRest.min };
+    const maxs = { intervals: 30, prepTime: LIMITS.prepTime.max, sets: LIMITS.sets.max, setRest: LIMITS.setRest.max };
 
     formSettings[target] = Math.max(mins[target], Math.min(maxs[target], formSettings[target] + dir));
     updateStepperDisplay();

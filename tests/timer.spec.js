@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openApp, openTimer, startTimer, history, phase } from './helpers.js';
+import { openApp, openTimer, startTimer, history, phase, WORKOUT } from './helpers.js';
 
 test.describe('таймер', () => {
   test('стоп во время подготовки действительно останавливает тренировку', async ({ page }) => {
@@ -90,6 +90,35 @@ test.describe('таймер', () => {
     // «Назад» с результатов повтора — на главную, а не в старые результаты
     await page.goBack();
     await expect(page.locator('#screen-home')).toHaveClass(/active/);
+  });
+
+  test('подходы: список проходится N раз, между подходами — свой отдых', async ({ page }) => {
+    // 2 подхода, между ними 8 с вместо отдыха последнего упражнения (5 с).
+    // 3 подготовка + [5 + 0 + 5 + 8] + [5 + 0 + 5 + 5] = 36 с
+    await openApp(page, { workouts: [{ ...WORKOUT, sets: 2, setRest: 8 }] });
+    await expect(page.locator('.workout-card-meta')).toContainText('2 упражнения × 2');
+    await openTimer(page);
+    await expect(page.locator('#detail-total-row')).toHaveCount(1);
+    await expect(page.locator('#timer-round-label')).toHaveText('Подход 1/2 · 1/2');
+    await startTimer(page);
+
+    await page.clock.runFor(3_000 + 10_000 + 1_000);       // второе упражнение доделано
+    expect(await phase(page)).toBe('rest');
+    await expect(page.locator('#exercise-name')).toHaveText('Дальше подход 2/2');
+    await page.clock.runFor(5_000);                         // 5 с отдыха — ещё отдых (всего 8)
+    expect(await phase(page)).toBe('rest');
+    await page.clock.runFor(3_000);
+    expect(await phase(page)).toBe('work');
+    await expect(page.locator('#timer-round-label')).toHaveText('Подход 2/2 · 1/2');
+
+    await page.clock.runFor(16_000);
+    await expect(page.locator('#screen-results')).toHaveClass(/active/);
+    await expect(page.locator('#res-exercises')).toHaveText('4');
+    await expect(page.locator('#results-log')).toContainText('Подход 2 · Упражнение 2 · Отжимания');
+    await expect(page.locator('#results-log')).toContainText('Отдых между подходами');
+    const h = await history(page);
+    expect(h).toHaveLength(1);
+    expect(h[0].totalTime).toBe(33);   // без подготовки
   });
 
   test('пропуск фаз подряд доводит до результатов без зависаний', async ({ page }) => {

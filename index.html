@@ -138,7 +138,7 @@
         <span>Персональный интервальный таймер для тренировок</span>
         <span>интервальные&nbsp;·&nbsp;силовые&nbsp;·&nbsp;кардио&nbsp;—&nbsp;офлайн, без регистрации</span>
       </button>
-      <nav class="tagline-legal" aria-label="Документы"><a href="/intervalnyj-tajmer.html">О таймере</a>&nbsp;·&nbsp;<a href="/tabata-tajmer.html">Табата</a>&nbsp;·&nbsp;<a href="/intervalnaja-trenirovka-doma.html">Дома</a>&nbsp;·&nbsp;<a href="/privacy.html">Конфиденциальность</a>&nbsp;·&nbsp;<a href="/terms.html">Соглашение</a></nav>
+      <nav class="tagline-legal" aria-label="Документы"><a href="/intervalnyj-tajmer.html">О таймере</a>&nbsp;·&nbsp;<a href="/hiit-tajmer.html">HIIT</a>&nbsp;·&nbsp;<a href="/tabata-tajmer.html">Табата</a>&nbsp;·&nbsp;<a href="/intervalnaja-trenirovka-doma.html">Дома</a>&nbsp;·&nbsp;<a href="/privacy.html">Конфиденциальность</a>&nbsp;·&nbsp;<a href="/terms.html">Соглашение</a></nav>
     </footer>
   </div>
 
@@ -250,6 +250,22 @@
               <button class="step-btn" data-target="prepTime" data-dir="-1" aria-label="Подготовка: минус секунда">−</button>
               <span id="val-prepTime" aria-live="polite">3</span>
               <button class="step-btn" data-target="prepTime" data-dir="1" aria-label="Подготовка: плюс секунда">+</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span>Подходы <small class="setting-hint">весь список упражнений N раз</small></span>
+            <div class="stepper">
+              <button class="step-btn" data-target="sets" data-dir="-1" aria-label="Подходов меньше">−</button>
+              <span id="val-sets" aria-live="polite">1</span>
+              <button class="step-btn" data-target="sets" data-dir="1" aria-label="Подходов больше">+</button>
+            </div>
+          </div>
+          <div class="setting-row" id="row-setRest" hidden>
+            <span>Отдых между подходами</span>
+            <div class="stepper">
+              <button class="step-btn" data-target="setRest" data-dir="-1" data-step="15" aria-label="Отдых между подходами: минус 15 секунд">−</button>
+              <span id="val-setRest" aria-live="polite">1:00</span>
+              <button class="step-btn" data-target="setRest" data-dir="1" data-step="15" aria-label="Отдых между подходами: плюс 15 секунд">+</button>
             </div>
           </div>
         </div>

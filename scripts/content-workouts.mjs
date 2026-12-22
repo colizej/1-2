@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Готовые тренировки для контентных страниц (tabata-tajmer.html,
+// Готовые тренировки для контентных страниц (hiit-tajmer.html, tabata-tajmer.html,
 // intervalnaja-trenirovka-doma.html) — единственный источник правды.
 //
 // Кнопка «Открыть в таймере» на странице — это ссылка /?w=<base64url>, тот же
@@ -21,12 +21,8 @@ const BASE = 'https://odin-dva.ru/';
 const rounds = (n, ex, work, rest) => Array.from({ length: n }, () => [ex, work, rest]);
 /** Отдых после последнего упражнения ни к чему — тренировка сразу заканчивается. */
 const endNow = (list) => { list[list.length - 1] = [list[list.length - 1][0], list[list.length - 1][1], 0]; return list; };
-/** Два круга: после первого — длинный отдых. */
-const twoCircles = (circle, work, rest, between) => {
-  const one = circle.map(ex => [ex, work, rest]);
-  one[one.length - 1] = [one[one.length - 1][0], work, between];
-  return endNow([...one, ...circle.map(ex => [ex, work, rest])]);
-};
+/** Несколько кругов одного списка — подходы таймера (s), между ними отдых sr. */
+const circles = (list, work, rest, s, sr) => ({ e: endNow(list.map(ex => [ex, work, rest])), s, sr });
 const alternate = (a, b, n, work, rest) => Array.from({ length: n }, (_, i) => [i % 2 ? b : a, work, rest]);
 
 export const WORKOUTS = {
@@ -51,6 +47,26 @@ export const WORKOUTS = {
     })(),
   },
 
+  // --- hiit-tajmer.html ----------------------------------------------------
+  'hiit-start': {
+    n: 'HIIT для начала: 30/30 × 2', p: 10, i: 'heart',
+    ...circles([
+      'Бег на месте', 'Приседания', 'Выпады назад', 'Прыжки «звёздочка»', 'Альпинист', 'Планка на локтях',
+    ], 30, 30, 2, 60),
+  },
+  'hiit-classic': {
+    n: 'HIIT 40/20 × 3', p: 10, i: 'zap',
+    ...circles(['Прыжки «звёздочка»', 'Приседания с прыжком', 'Альпинист', 'Бёрпи'], 40, 20, 3, 60),
+  },
+  'hiit-pyramid': {
+    n: 'HIIT-пирамида 20–30–40 × 3', p: 10, i: 'trophy',
+    e: endNow([
+      ['Бёрпи', 20, 10], ['Приседания с прыжком', 30, 15], ['Альпинист', 40, 20],
+      ['Конькобежец', 30, 15], ['Прыжки «звёздочка»', 20, 10],
+    ]),
+    s: 3, sr: 60,
+  },
+
   // --- intervalnaja-trenirovka-doma.html ----------------------------------
   'home-beginner': {
     n: 'Дома: новичок 30/30', p: 10, i: 'sun',
@@ -61,28 +77,34 @@ export const WORKOUTS = {
   },
   'home-medium': {
     n: 'Дома: средний 40/20, 2 круга', p: 10, i: 'activity',
-    e: twoCircles([
+    ...circles([
       'Прыжки «звёздочка»', 'Приседания', 'Отжимания с колен', 'Альпинист',
       'Выпады попеременно', 'Планка на локтях', 'Бег на месте с высоким подниманием колен', 'Ягодичный мостик',
-    ], 40, 20, 60),
+    ], 40, 20, 2, 60),
   },
   'home-advanced': {
     n: 'Дома: продвинутый 45/15, 2 круга', p: 10, i: 'target',
-    e: twoCircles([
+    ...circles([
       'Бёрпи', 'Приседания с прыжком', 'Отжимания', 'Альпинист',
       'Выпады с прыжком', 'Планка с касанием плеч', 'Конькобежец', 'Скручивания «велосипед»',
-    ], 45, 15, 60),
+    ], 45, 15, 2, 60),
   },
 };
 
 export function encode(w) {
-  const json = JSON.stringify({ v: 1, n: w.n, p: w.p, e: w.e, md: 0, mm: [0, 0, 0], i: w.i });
+  const json = JSON.stringify({ v: 1, n: w.n, p: w.p, e: w.e, md: 0, mm: [0, 0, 0], i: w.i,
+    ...(w.s > 1 ? { s: w.s, sr: w.sr } : {}) });
   return Buffer.from(json, 'utf8').toString('base64url');
 }
 export const linkFor = (id) => `${BASE}?w=${encode(WORKOUTS[id])}`;
-export const totalSec = (id) => WORKOUTS[id].p + WORKOUTS[id].e.reduce((s, [, w, r]) => s + w + r, 0);
+/** Как workoutTotalSec() в app.js: между подходами вместо отдыха последнего упражнения — sr. */
+export const totalSec = (id) => {
+  const { p, e, s = 1, sr = 0 } = WORKOUTS[id];
+  const one = e.reduce((sum, [, w, r]) => sum + w + r, 0);
+  return p + one * s + (s - 1) * (sr - e[e.length - 1][2]);
+};
 
-export const CONTENT_PAGES = ['tabata-tajmer.html', 'intervalnaja-trenirovka-doma.html'];
+export const CONTENT_PAGES = ['hiit-tajmer.html', 'tabata-tajmer.html', 'intervalnaja-trenirovka-doma.html'];
 
 const BUTTON = /<a\b([^>]*?)\bdata-workout="([a-z0-9-]+)"([^>]*)>/g;
 
@@ -109,7 +131,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   } else {
     for (const id of Object.keys(WORKOUTS)) {
       const s = totalSec(id);
-      console.log(`${id.padEnd(18)} ${WORKOUTS[id].e.length} упр., ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}, ${linkFor(id).length} симв.`);
+      console.log(`${id.padEnd(18)} ${WORKOUTS[id].e.length} упр.${WORKOUTS[id].s > 1 ? ` × ${WORKOUTS[id].s}` : ""}, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}, ${linkFor(id).length} симв.`);
     }
   }
 }
