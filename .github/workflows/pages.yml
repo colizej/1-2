@@ -32,7 +32,9 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # Не ubuntu-latest: Playwright закреплён на 1.57 (новее не ставится на macOS 13
+    # разработчика), а 1.57 не умеет ставить браузер на Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
