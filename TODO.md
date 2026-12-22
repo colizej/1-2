@@ -53,7 +53,9 @@
 
 ### Приоритет 3 — рост / монетизация
 
-- **App Store / Google Play** — публикация через PWABuilder. Для ASBL: нужен D-U-N-S номер (~5 дней), Apple Developer $99/год, аккаунт как Organization.
+- **RuStore** (22.12.2026) — APK собран и подписан (`ru.odindva.app` 1.0.0), `assetlinks.json` на сайте; осталось: аккаунт разработчика и карточка в консоли — [docs/rustore.md](docs/rustore.md)
+
+- **Google Play** — тот же `android/`, AAB уже собирается (`scripts/android/build.sh`); нужен аккаунт разработчика ($25). **App Store** — через PWABuilder. Для ASBL: нужен D-U-N-S номер (~5 дней), Apple Developer $99/год, аккаунт как Organization.
 - **Интеграция с Apple Health** — только через нативную обёртку (Capacitor + плагин @perfood/capacitor-healthkit). Записывать тренировку как `functionalStrengthTraining` с длительностью. Требует Xcode + entitlement `com.apple.developer.healthkit`. Делать после публикации в App Store.
 - **Плейлист треков** — несколько треков на фазу (требует сервер или S3, ~50+ MB)
 

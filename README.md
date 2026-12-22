@@ -68,8 +68,11 @@
 │   ├── content-workouts.mjs  # Программы контентных страниц → ссылки «Открыть в таймере»
 │   ├── gen-og.js         # SVG → PNG: все иконки + og-image
 │   ├── gen-screenshots.mjs  # Скриншоты приложения для manifest.json (Playwright)
+│   ├── android/          # generate.mjs (проект из manifest.json), build.sh (сборка + подпись)
 │   └── seo/              # Выгрузка GSC / GA4 / Метрики / Bing
 ├── tests/                # Playwright: таймер, навигация, импорт, согласие
+├── android/              # Android-приложение (TWA) для RuStore — см. docs/rustore.md
+├── .well-known/assetlinks.json  # Связь Android-приложения с сайтом (публикуется)
 ├── docs/
 │   └── analytics/        # Инструкции, выгрузки, TREND.md, отчёты
 ├── secrets/              # Ключи API (в .gitignore, кроме README)
@@ -190,6 +193,15 @@ sips -p 512 512 --padColor 0A0A0F icons/icon-maskable-512.png
 подходами (заменяет отдых последнего упражнения подхода). Таймер идёт по сквозному
 номеру раунда `0 … exercises.length × sets − 1`; вся арифметика — в `restAfterRound()`
 и `workoutTotalSec()`. У старых тренировок полей нет — это один подход.
+
+## Android-приложение (RuStore)
+
+`android/` — Trusted Web Activity: оболочка вокруг odin-dva.ru, код приложения — сам
+сайт. Сборка и подпись — `sh scripts/android/build.sh` → `android/dist/`. Ключ подписи
+живёт вне репозитория (`~/.config/odin-dva-android/`), отпечаток его сертификата — в
+`.well-known/assetlinks.json` (CI публикует скрытые файлы: `include-hidden-files`).
+`check.mjs` сверяет, что пакет в `assetlinks.json` совпадает с `android/twa-manifest.json`.
+Всё про публикацию, тексты карточки и выпуск версий — [docs/rustore.md](docs/rustore.md).
 
 ## Ссылка на тренировку
 
