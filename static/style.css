@@ -1304,6 +1304,33 @@ html, body {
 
 .detail-exercises { display: flex; flex-direction: column; gap: 8px; }
 
+/* «Изменить» рядом со списком — раньше редактирование пряталось за шестерёнкой */
+.detail-section-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.detail-section-row .detail-section-label { margin-bottom: 0; }
+.btn-inline-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin: -8px -10px -8px 0;
+  padding: 0 12px;
+  background: none;
+  border: 0;
+  border-radius: 18px;
+  color: var(--accent);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn-inline-edit:active { background: rgba(124,111,255,0.14); }
+
 .detail-exercise-row {
   display: flex;
   align-items: center;
@@ -2055,4 +2082,15 @@ html, body {
   .circle-container.hint,
   .confetti-piece,
   #tick-flash.active { animation: none !important; }
+}
+
+/* Текст только для экранных дикторов */
+.sr-only {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }

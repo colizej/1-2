@@ -981,6 +981,10 @@ document.getElementById('sheet-edit').addEventListener('click', () => {
   openEditScreen(detailWorkout);
 });
 
+document.getElementById('btn-detail-edit').addEventListener('click', () => {
+  if (detailWorkout) openEditScreen(detailWorkout);
+});
+
 document.getElementById('sheet-duplicate').addEventListener('click', () => {
   closeGearSheet();
   if (!detailWorkout) return;
@@ -1172,8 +1176,7 @@ function renderPrograms() {
     a.querySelector('.prog-meta').textContent =
       `${w.exercises.length} упр.${sets > 1 ? ` × ${sets}` : ''} · ${fmtTotalTime(workoutTotalSec(w))}`;
     const added = have.has(workoutSignature(w));
-    a.classList.toggle('added', added);
-    a.setAttribute('aria-label', `${w.name}${added ? ', уже в списке' : ''}`);
+    a.classList.toggle('added', added);   // «уже в списке» читается из .prog-check
   });
 }
 

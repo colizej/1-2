@@ -169,6 +169,17 @@ test.describe('навигация и данные', () => {
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('odindva_history')))).toEqual([]);
   });
 
+  test('«Изменить» на экране тренировки открывает редактор, «Назад» возвращает в детали', async ({ page }) => {
+    await openApp(page, { fakeClock: false });
+    await page.locator('.workout-card').first().click();
+    await page.click('#btn-detail-edit');
+    await expect(page.locator('#screen-create')).toHaveClass(/active/);
+    await expect(page.locator('#workout-name')).toHaveValue(WORKOUT.name);
+    await expect(page.locator('.exercise-item')).toHaveCount(2);
+    await page.click('#btn-back-create');
+    await expect(page.locator('#screen-detail')).toHaveClass(/active/);
+  });
+
   test('шторка «О приложении»: из футера и из карточки «Все программы», закрывается', async ({ page }) => {
     await openApp(page, { fakeClock: false });
     await expect(page.locator('#about-sheet')).toBeHidden();
