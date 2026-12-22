@@ -13,7 +13,7 @@
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname, resolve, relative } from 'node:path';
-import { WORKOUTS, linkFor, CONTENT_PAGES } from './content-workouts.mjs';
+import { WORKOUTS, linkFor, LINK_PAGES } from './content-workouts.mjs';
 
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname), '..');
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'docs', 'secrets', 'scripts', 'tests', 'test-results', 'playwright-report', '__pycache__']);
@@ -117,7 +117,7 @@ if (/^Disallow:\s*\/static\/?\s*$/m.test(robots)) fail('robots.txt: закрыт
 
 // --- готовые тренировки на контентных страницах ---------------------------
 const usedWorkouts = new Set();
-for (const page of CONTENT_PAGES) {
+for (const page of LINK_PAGES) {
   if (!existsSync(join(ROOT, page))) { fail(`content-workouts.mjs: страницы ${page} нет`); continue; }
   const html = readFileSync(join(ROOT, page), 'utf8');
   const buttons = [...html.matchAll(/<a\s[^>]*data-workout=["']([^"']+)["'][^>]*>/g)];

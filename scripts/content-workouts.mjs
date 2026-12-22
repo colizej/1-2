@@ -105,6 +105,8 @@ export const totalSec = (id) => {
 };
 
 export const CONTENT_PAGES = ['hiit-tajmer.html', 'tabata-tajmer.html', 'intervalnaja-trenirovka-doma.html'];
+/** Где ещё стоят кнопки data-workout: блок «Готовые программы» в приложении. */
+export const LINK_PAGES = [...CONTENT_PAGES, 'index.html'];
 
 const BUTTON = /<a\b([^>]*?)\bdata-workout="([a-z0-9-]+)"([^>]*)>/g;
 
@@ -122,7 +124,7 @@ export function rewrite(html) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   if (process.argv.includes('--write')) {
-    for (const page of CONTENT_PAGES) {
+    for (const page of LINK_PAGES) {
       const p = join(ROOT, page);
       const { out, count } = rewrite(readFileSync(p, 'utf8'));
       writeFileSync(p, out);

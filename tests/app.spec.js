@@ -120,6 +120,50 @@ test.describe('навигация и данные', () => {
     await expect(page.locator('#val-setRest')).toHaveText('0:45');
   });
 
+  test('готовые программы: карточка добавляет тренировку на месте, повторно — открывает её', async ({ page }) => {
+    await openApp(page, { workouts: [], fakeClock: false });
+    const card = page.locator('a.program-card[data-workout="hiit-classic"]');
+    await expect(card.locator('.prog-name')).toHaveText('HIIT 40/20 × 3');
+    await expect(card.locator('.prog-meta')).toHaveText('4 упр. × 3 · 13 мин');
+    await expect(card).not.toHaveClass(/added/);
+
+    await card.click();
+    await expect(page.locator('#confirm-msg')).toContainText('«HIIT 40/20 × 3»');
+    await page.click('#confirm-ok');
+    await expect(page.locator('#screen-detail')).toHaveClass(/active/);
+    expect(page.url()).not.toContain('w=');                 // без перехода по ссылке
+    await page.click('#btn-back-detail');
+    await expect(card).toHaveClass(/added/);
+    // Карточки тренировок — над блоком программ
+    const order = await page.evaluate(() => [...document.getElementById('workouts-list').children]
+      .filter(el => el.offsetParent).map(el => el.className.split(' ')[0]));
+    expect(order.indexOf('workout-card')).toBeLessThan(order.indexOf('programs-section'));
+
+    await card.click();
+    await expect(page.locator('#screen-detail')).toHaveClass(/active/);
+    await expect(page.locator('#confirm-overlay')).toBeHidden();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('odindva_workouts')).length)).toBe(1);
+  });
+
+  test('шторка «О приложении»: из футера и из карточки «Все программы», закрывается', async ({ page }) => {
+    await openApp(page, { fakeClock: false });
+    await expect(page.locator('#about-sheet')).toBeHidden();
+    await page.click('#btn-about');
+    await expect(page.locator('#about-sheet')).toHaveClass(/sheet-open/);
+    for (const href of ['/hiit-tajmer.html', '/tabata-tajmer.html', '/intervalnaja-trenirovka-doma.html',
+      '/intervalnyj-tajmer.html', '/privacy.html', '/terms.html']) {
+      await expect(page.locator(`#about-sheet a[href="${href}"]`)).toBeVisible();
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#about-overlay')).toBeHidden();
+
+    await page.locator('#btn-programs-more').scrollIntoViewIfNeeded();
+    await page.click('#btn-programs-more');
+    await expect(page.locator('#about-sheet')).toHaveClass(/sheet-open/);
+    await page.click('#about-close');
+    await expect(page.locator('#about-overlay')).toBeHidden();
+  });
+
   test('баннер согласия: без ответа счётчики не грузятся, после «Принять» — грузятся', async ({ page }) => {
     const requests = [];
     await page.route(/mc\.yandex\.ru|googletagmanager\.com/, (route) => {

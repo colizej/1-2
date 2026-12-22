@@ -662,7 +662,7 @@ function renderHome() {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(w); }
     });
 
-    list.appendChild(card);
+    list.insertBefore(card, document.getElementById('programs-section'));
   });
   renderProgress();
 }
@@ -920,6 +920,11 @@ function handleShareLink() {
   if (!raw) return;
   // Адрес чистим сразу: перезагрузка не должна предлагать то же самое снова
   try { history.replaceState(null, '', location.pathname); } catch {}
+  offerSharedWorkout(raw, 'link');
+}
+
+/** Предложить добавить тренировку из параметра ?w= (ссылка или карточка программы). */
+function offerSharedWorkout(raw, source) {
   const w = decodeShare(raw);
   if (!w) {
     showAlert('Ссылка на тренировку повреждена или устарела');
@@ -941,7 +946,7 @@ function handleShareLink() {
       state.workouts.unshift(w);
       saveWorkouts();
       renderHome();
-      track('workout_import_link', { exercises: w.exercises.length });
+      track('workout_import_link', { exercises: w.exercises.length, source });
       vibrate([30, 30, 30]);
       openDetail(w);
       showToast('Тренировка добавлена');
@@ -1059,6 +1064,7 @@ function historyGroupKey(item) {
 }
 
 function renderProgress() {
+  renderPrograms();
   const list = document.getElementById('workouts-list');
   if (!list) return;
   const old = list.querySelector('.progress-section');
@@ -1138,8 +1144,71 @@ function renderProgress() {
     rowsWrap.appendChild(card);
   });
 
-  list.appendChild(section);
+  list.insertBefore(section, document.getElementById('programs-section'));
 }
+
+/* ===== ГОТОВЫЕ ПРОГРАММЫ =====
+   Карточки лежат в index.html ссылками /?w=… — href пишет scripts/content-workouts.mjs,
+   check.mjs сверяет. Здесь только иконка, длительность и отметка «уже в списке»;
+   нажатие разбирает ссылку на месте: без перехода, без перезагрузки и без сети. */
+function programParam(a) {
+  try { return new URL(a.getAttribute('href'), location.href).searchParams.get('w'); } catch { return null; }
+}
+
+function renderPrograms() {
+  const section = document.getElementById('programs-section');
+  if (!section) return;
+  const have = new Set(state.workouts.map(workoutSignature));
+  section.querySelectorAll('a.program-card').forEach(a => {
+    const w = decodeShare(programParam(a));
+    if (!w) { a.hidden = true; return; }
+    const sets = workoutSets(w);
+    a.querySelector('.prog-icon').innerHTML = workoutIcon(w.icon, 18);
+    a.querySelector('.prog-name').textContent = w.name;
+    a.querySelector('.prog-meta').textContent =
+      `${w.exercises.length} упр.${sets > 1 ? ` × ${sets}` : ''} · ${fmtTotalTime(workoutTotalSec(w))}`;
+    const added = have.has(workoutSignature(w));
+    a.classList.toggle('added', added);
+    a.setAttribute('aria-label', `${w.name}${added ? ', уже в списке' : ''}`);
+  });
+}
+
+document.getElementById('programs-section').addEventListener('click', (e) => {
+  const a = e.target.closest('a.program-card');
+  if (!a) return;
+  e.preventDefault();
+  const raw = programParam(a);
+  if (raw) offerSharedWorkout(raw, 'programs');
+});
+
+/* ===== ШТОРКА «О ПРИЛОЖЕНИИ» ===== */
+let _aboutReturnFocus = null;
+function openAboutSheet() {
+  const overlay = document.getElementById('about-overlay');
+  const sheet = document.getElementById('about-sheet');
+  _aboutReturnFocus = document.activeElement;
+  overlay.style.display = 'flex';
+  sheet.scrollTop = 0;
+  void sheet.offsetWidth;
+  sheet.classList.add('sheet-open');
+  document.getElementById('btn-about').setAttribute('aria-expanded', 'true');
+  setTimeout(() => document.getElementById('about-close').focus({ preventScroll: true }), 320);
+}
+function closeAboutSheet() {
+  const overlay = document.getElementById('about-overlay');
+  if (overlay.style.display === 'none') return;
+  document.getElementById('about-sheet').classList.remove('sheet-open');
+  document.getElementById('btn-about').setAttribute('aria-expanded', 'false');
+  setTimeout(() => { overlay.style.display = 'none'; }, 300);
+  if (_aboutReturnFocus && _aboutReturnFocus.focus) _aboutReturnFocus.focus({ preventScroll: true });
+}
+document.getElementById('btn-about').addEventListener('click', openAboutSheet);
+document.getElementById('btn-programs-more').addEventListener('click', openAboutSheet);
+document.getElementById('about-close').addEventListener('click', closeAboutSheet);
+document.getElementById('about-overlay').addEventListener('click', (e) => {
+  if (e.target.id === 'about-overlay') closeAboutSheet();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAboutSheet(); });
 
 function deleteHistoryItem(id) {
   const history = loadHistory();
