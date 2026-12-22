@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ru.odindva.app",
+      "sha256_cert_fingerprints": [
+        "AE:77:A6:F0:9F:14:6A:84:CF:82:0B:CF:F5:6B:A2:57:25:59:B7:74:B4:50:69:3E:8C:37:FD:1E:D7:BE:AC:5F"
+      ]
+    }
+  }
+]

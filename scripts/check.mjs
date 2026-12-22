@@ -16,7 +16,7 @@ import { join, dirname, resolve, relative } from 'node:path';
 import { WORKOUTS, linkFor, LINK_PAGES } from './content-workouts.mjs';
 
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname), '..');
-const SKIP_DIRS = new Set(['.git', 'node_modules', 'docs', 'secrets', 'scripts', 'tests', 'test-results', 'playwright-report', '__pycache__']);
+const SKIP_DIRS = new Set(['.git', 'android', 'node_modules', 'docs', 'secrets', 'scripts', 'tests', 'test-results', 'playwright-report', '__pycache__']);
 const problems = [];
 const fail = (msg) => problems.push(msg);
 
@@ -110,6 +110,16 @@ for (const m of assetsBlock.matchAll(/'([^']+)'/g)) {
 }
 if (!/const BUILD = 'dev';/.test(sw)) fail(`sw.js: строка "const BUILD = 'dev';" нужна CI для подстановки версии`);
 for (const m of assetsBlock.matchAll(/demo_/g)) fail(`sw.js: демо-музыка в precache (${m[0]}) — 5 МБ до первого жеста`);
+
+// --- Android: assetlinks.json совпадает с пакетом приложения ------------------
+try {
+  const links = JSON.parse(readFileSync(join(ROOT, '.well-known/assetlinks.json'), 'utf8'));
+  const twa = JSON.parse(readFileSync(join(ROOT, 'android/twa-manifest.json'), 'utf8'));
+  const t = links.find(l => l.target && l.target.package_name === twa.packageId);
+  if (!t) fail(`.well-known/assetlinks.json: нет записи для ${twa.packageId}`);
+  else if (!(t.target.sha256_cert_fingerprints || []).every(f => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(f)))
+    fail('.well-known/assetlinks.json: отпечаток не в формате AA:BB:…');
+} catch (e) { fail(`.well-known/assetlinks.json: ${e.message}`); }
 
 // --- robots ----------------------------------------------------------------
 const robots = readFileSync(join(ROOT, 'robots.txt'), 'utf8');

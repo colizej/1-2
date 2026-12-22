@@ -17,3 +17,12 @@ __pycache__/
 node_modules/
 test-results/
 playwright-report/
+
+# Android (TWA): сборки и кэши Gradle; ключ подписи живёт в ~/.config/odin-dva-android
+android/dist/
+android/build/
+android/app/build/
+android/.gradle/
+android/local.properties
+*.keystore
+*.jks
