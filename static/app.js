@@ -1,8 +1,8 @@
 /* ===== ANALYTICS =====
-   Счётчики подключены в index.html: Метрика 108311751 и GA4 G-1D6J41RLMG.
-   Обёртка одна на оба — цели заводятся в Метрике как «JavaScript-событие»
-   с идентификатором, равным первому аргументу. Если счётчик не загрузился
-   (блокировщик, офлайн, первый заход до готовности скрипта), вызов молча
+   Счётчики (Метрика 108311751 и GA4 G-1D6J41RLMG) подключает static/consent.js —
+   и только после согласия пользователя. Обёртка одна на оба — цели заводятся
+   в Метрике как «JavaScript-событие» с идентификатором, равным первому аргументу.
+   Если счётчик не загружен (нет согласия, блокировщик, офлайн), вызов молча
    пропускается: аналитика не имеет права ронять таймер. */
 const YM_COUNTER_ID = 108311751;
 
@@ -97,7 +97,6 @@ function unlockAudioSync() {
 // Pre-unlock on first touch anywhere on page
 function _preUnlock() {
   unlockAudioSync();
-  ensureDemoMusic();          // не ждём: пусть качается фоном, пока человек листает
   document.removeEventListener('touchend', _preUnlock);
   document.removeEventListener('click', _preUnlock);
 }
@@ -118,23 +117,32 @@ function beepWarn()  { playBeepBuffer('warn'); }
 function beepEnd()   { playBeepBuffer('end'); }
 
 /* ===== DEMO MUSIC INSTALL ===== */
-// Демо-музыка весит 11 МБ и нужна далеко не всем. Грузим её лениво — по первому
-// жесту пользователя, а не при старте: на первом заходе она конкурировала с
-// отрисовкой и жгла мобильный трафик до того, как человек что-либо нажал.
+// Демо-музыка (5,6 МБ на три трека, моно 64 кбит/с) нужна далеко не всем, поэтому
+// грузится только когда без неё не обойтись: при открытии тренировки, которая
+// на неё рассчитывает, при превью в редакторе и в момент воспроизведения.
 // 'ready' — уже в IndexedDB, 'pending' — качается или ещё не начинали,
-// 'failed' — не смогли (офлайн, ошибка сети).
+// 'failed' — не смогли (офлайн, ошибка сети); следующий вызов пробует снова.
 let _demoMusicState = localStorage.getItem('odindva_demo_v5') ? 'ready' : 'pending';
 let _demoMusicPromise = null;
 
 /** Дождаться демо-музыки. Повторные вызовы переиспользуют одну загрузку. */
 function ensureDemoMusic() {
-  if (_demoMusicState === 'ready' || _demoMusicState === 'failed') return Promise.resolve();
+  if (_demoMusicState === 'ready') return Promise.resolve();
   if (!_demoMusicPromise) _demoMusicPromise = installDemoMusicIfNeeded();
   return _demoMusicPromise;
 }
 
+/** Нужна ли тренировке демо-музыка: хоть одна незаглушённая фаза без своего трека. */
+function workoutUsesDemo(w) {
+  if (!w || w.musicDisabled) return false;
+  return (!w.musicMutedWork && !w.musicName)
+      || (!w.musicMutedRest && !w.musicNameRest)
+      || (!w.musicMutedFin  && !w.musicNameFin);
+}
+
 async function installDemoMusicIfNeeded() {
-  if (localStorage.getItem('odindva_demo_v5')) return;
+  if (localStorage.getItem('odindva_demo_v5')) { _demoMusicState = 'ready'; return; }
+  _demoMusicState = 'pending';
   const map = {
     work:     'sounds/demo_work.m4a',
     rest:     'sounds/demo_relaxe.m4a',
@@ -156,7 +164,7 @@ async function installDemoMusicIfNeeded() {
   } catch (e) {
     console.warn('Demo music install failed:', e);
     _demoMusicState = 'failed';
-    _demoMusicPromise = null;   // дать шанс повторить, когда сеть вернётся
+    _demoMusicPromise = null;   // следующий ensureDemoMusic() попробует снова
   }
 }
 
@@ -222,6 +230,10 @@ const _phaseSavedTimes = new Map();   // key → saved playback offset (seconds)
 let _phaseCurrentKey = null;
 let _musicCtxTimeAtStart = 0;
 let _musicOffsetAtStart = 0;
+// Загрузка и декодирование трека асинхронны. Пока они идут, фаза может смениться,
+// а тренировка — остановиться; тогда готовый трек запускать уже нельзя. Каждый
+// запуск/стоп поднимает поколение, и отставший вызов видит, что он устарел.
+let _musicGeneration = 0;
 
 // Find last non-silent sample → use as loopEnd to skip trailing silence
 function _calcLoopEnd(buffer) {
@@ -242,6 +254,17 @@ function _getMusicGain() {
   return _musicGainNode;
 }
 
+// Декодированный трек весит много (4 минуты моно ≈ 45 МБ, стерео — вдвое больше),
+// поэтому держим не больше двух: текущую фазу и ту, с которой чередуемся.
+function _cacheMusicBuffer(key, buffer) {
+  _musicBufferCache.set(key, buffer);
+  if (_musicBufferCache.size > 2) {
+    for (const k of _musicBufferCache.keys()) {
+      if (k !== key && k !== _phaseCurrentKey) { _musicBufferCache.delete(k); break; }
+    }
+  }
+}
+
 async function _loadMusicBuffer(workoutId, phase) {
   const key = `${workoutId}_${phase}`;
   if (_musicBufferCache.has(key)) return { buffer: _musicBufferCache.get(key), key };
@@ -254,7 +277,7 @@ async function _loadMusicBuffer(workoutId, phase) {
   const ctx = getAudioCtx();
   const arrayBuf = await blob.arrayBuffer();
   const buffer = await ctx.decodeAudioData(arrayBuf);
-  _musicBufferCache.set(key, buffer);
+  _cacheMusicBuffer(key, buffer);
   return { buffer, key };
 }
 
@@ -266,9 +289,16 @@ function _currentMusicPosition() {
   return (_musicOffsetAtStart + (ctx.currentTime - _musicCtxTimeAtStart)) % loopEnd;
 }
 
+function _stopMusicSource() {
+  if (!_musicSource) return;
+  _musicSource.onended = null;
+  try { _musicSource.stop(); } catch (e) {}
+  _musicSource = null;
+}
+
 async function playPhaseMusic(workoutId, phase) {
-  const _wl = JSON.parse(localStorage.getItem('odindva_workouts') || '[]');
-  const _ww = _wl.find(x => String(x.id) === String(workoutId));
+  const generation = ++_musicGeneration;
+  const _ww = state.workouts.find(x => String(x.id) === String(workoutId));
   if (_ww && _ww.musicDisabled) return;
   // Per-phase mute: save position of outgoing track, stop, skip
   const muteKey = { work: 'musicMutedWork', rest: 'musicMutedRest', fin: 'musicMutedFin' }[phase];
@@ -276,7 +306,8 @@ async function playPhaseMusic(workoutId, phase) {
     if (_phaseCurrentKey && _musicSource) {
       _phaseSavedTimes.set(_phaseCurrentKey, _currentMusicPosition());
     }
-    if (_musicSource) { try { _musicSource.stop(); } catch(e) {} _musicSource = null; _phaseCurrentKey = null; }
+    _stopMusicSource();
+    _phaseCurrentKey = null;
     return;
   }
 
@@ -291,18 +322,18 @@ async function playPhaseMusic(workoutId, phase) {
   }
 
   // Stop current source
-  if (_musicSource) {
-    _musicSource.onended = null;
-    try { _musicSource.stop(); } catch(e) {}
-    _musicSource = null;
-  }
+  _stopMusicSource();
 
-  const result = await _loadMusicBuffer(workoutId, phase);
+  let result = null;
+  try { result = await _loadMusicBuffer(workoutId, phase); }
+  catch (e) { console.warn('music load failed:', e); }
   if (!result) return;
   const { buffer } = result;
 
   const ctx = getAudioCtx();
   if (ctx.state === 'suspended') await ctx.resume();
+  // Пока грузили — фаза сменилась, тренировку поставили на паузу или остановили
+  if (generation !== _musicGeneration) return;
 
   const loopEnd = _calcLoopEnd(buffer);
   const offset = (_phaseSavedTimes.get(key) || 0) % loopEnd;
@@ -322,11 +353,8 @@ async function playPhaseMusic(workoutId, phase) {
 }
 
 function stopPhaseMusic() {
-  if (_musicSource) {
-    _musicSource.onended = null;
-    try { _musicSource.stop(); } catch(e) {}
-    _musicSource = null;
-  }
+  _musicGeneration++;
+  _stopMusicSource();
   _phaseCurrentKey = null;
   _phaseSavedTimes.clear();
   _musicBufferCache.clear();
@@ -335,17 +363,17 @@ function stopPhaseMusic() {
 }
 
 function pausePhaseMusic() {
+  _musicGeneration++;   // трек, который ещё грузится, после паузы стартовать не должен
   if (!_musicSource || !_phaseCurrentKey) return;
   _phaseSavedTimes.set(_phaseCurrentKey, _currentMusicPosition());
-  _musicSource.onended = null;
-  try { _musicSource.stop(); } catch(e) {}
-  _musicSource = null;
+  _stopMusicSource();
 }
 
 function resumePhaseMusic() {
-  if (!_phaseCurrentKey) return;
+  if (!_phaseCurrentKey || _musicSource) return;
   const buf = _musicBufferCache.get(_phaseCurrentKey);
   if (!buf) return;
+  _musicGeneration++;
   const ctx = getAudioCtx();
   const loopEnd = _calcLoopEnd(buf);
   const offset = (_phaseSavedTimes.get(_phaseCurrentKey) || 0) % loopEnd;
@@ -377,12 +405,74 @@ const timer = {
   currentExIdx: 0,
   phase: 'idle',     // idle | prep | work | rest | done
   timeLeft: 0,
+  prepLeft: 0,
   totalElapsed: 0,
   intervalId: null,
   startTs: null,
   log: [],
   paused: false,
+  starting: false,   // ждём разблокировки аудио после первого тапа
+  session: 0,        // растёт при каждом старте/остановке: отсекает отставшие колбэки
 };
+
+/* ===== LIMITS & NORMALISATION ===== */
+const LIMITS = {
+  duration: { min: 5, max: 1200, def: 30 },
+  rest:     { min: 0, max: 300,  def: 15 },
+  prepTime: { min: 3, max: 30,   def: 3 },
+  name:     80,
+};
+
+function clampNum(v, { min, max, def }) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return def;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+/**
+ * Привести тренировку к той форме, с которой работает приложение. Через эту
+ * функцию проходит всё, что пришло извне (импорт, «Поделиться») и всё, что
+ * читается из localStorage: числа становятся числами в допустимых пределах,
+ * строки — строками, лишние поля отбрасываются. Без этого чужой JSON мог
+ * подложить в поле `intervals` разметку, а она вставлялась в innerHTML.
+ * keepMusic — оставить названия треков (своим данным верим: блобы есть в IndexedDB;
+ * у импортированных музыки нет, и названия только вводили бы в заблуждение).
+ */
+function sanitizeWorkout(raw, { keepMusic = false } = {}) {
+  if (!raw || typeof raw !== 'object' || typeof raw.name !== 'string' || !Array.isArray(raw.exercises)) return null;
+  const exercises = raw.exercises
+    .filter(e => e && typeof e === 'object')
+    .map((e, i) => ({
+      id: i + 1,
+      name: String(e.name || '').trim().slice(0, LIMITS.name) || `Упражнение ${i + 1}`,
+      duration: clampNum(e.duration, LIMITS.duration),
+      rest: clampNum(e.rest, LIMITS.rest),
+    }));
+  if (exercises.length === 0) {
+    exercises.push({ id: 1, name: 'Упражнение', duration: LIMITS.duration.def, rest: LIMITS.rest.def });
+  }
+  const id = (typeof raw.id === 'number' && Number.isFinite(raw.id)) || typeof raw.id === 'string'
+    ? raw.id : Date.now();
+  const str = v => (typeof v === 'string' && v ? v.slice(0, 120) : null);
+  return {
+    id,
+    name: raw.name.trim().slice(0, LIMITS.name) || 'Тренировка',
+    exercises,
+    intervals: exercises.length,
+    work: clampNum(raw.work, LIMITS.duration),
+    rest: clampNum(raw.rest, LIMITS.rest),
+    prepTime: clampNum(raw.prepTime, LIMITS.prepTime),
+    musicDisabled:  !!raw.musicDisabled,
+    musicMutedWork: !!raw.musicMutedWork,
+    musicMutedRest: !!raw.musicMutedRest,
+    musicMutedFin:  !!raw.musicMutedFin,
+    musicName:      keepMusic ? str(raw.musicName)     : null,
+    musicNameRest:  keepMusic ? str(raw.musicNameRest) : null,
+    musicNameFin:   keepMusic ? str(raw.musicNameFin)  : null,
+    icon: ICON_KEYS.includes(raw.icon) ? raw.icon : ICON_KEYS[Math.floor(Math.random() * ICON_KEYS.length)],
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString(),
+  };
+}
 
 /* ===== STORAGE ===== */
 function saveWorkouts() {
@@ -390,13 +480,42 @@ function saveWorkouts() {
 }
 
 function loadWorkouts() {
-  try {
-    state.workouts = JSON.parse(localStorage.getItem('odindva_workouts')) || [];
-  } catch { state.workouts = []; }
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem('odindva_workouts')) || []; } catch { list = []; }
+  if (!Array.isArray(list)) list = [];
+  state.workouts = list.map(w => sanitizeWorkout(w, { keepMusic: true })).filter(Boolean);
 }
 
-/* ===== SCREEN NAVIGATION ===== */
-const screens = document.querySelectorAll('.screen');
+function loadHistory() {
+  try {
+    const h = JSON.parse(localStorage.getItem('odindva_history') || '[]');
+    return Array.isArray(h) ? h.filter(x => x && typeof x === 'object') : [];
+  } catch { return []; }
+}
+
+const HISTORY_LIMIT = 500;
+function saveHistory(history) {
+  localStorage.setItem('odindva_history', JSON.stringify(history.slice(0, HISTORY_LIMIT)));
+}
+
+/* ===== SCREEN NAVIGATION & HISTORY ===== */
+// Системная кнопка «Назад» на Android (и свайп в браузере) должна вести на
+// предыдущий экран, а не закрывать приложение. При уходе с главной в историю
+// браузера кладётся одна запись; popstate разбирает, что закрыть. Программный
+// возврат на главную (сохранили, удалили) снимает эту запись молча.
+let _popIgnore = 0;
+
+function currentScreenId() {
+  const el = document.querySelector('.screen.active');
+  return el ? el.id : 'screen-home';
+}
+
+function syncHistory(id) {
+  if (id === 'screen-home') return;
+  if (!(history.state && history.state.odindva)) {
+    try { history.pushState({ odindva: 1 }, ''); } catch {}
+  }
+}
 
 function showScreen(id, slideOutCurrent = true) {
   const current = document.querySelector('.screen.active');
@@ -415,7 +534,48 @@ function showScreen(id, slideOutCurrent = true) {
   // force reflow
   void next.offsetWidth;
   next.classList.add('active');
+  syncHistory(id);
 }
+
+/** Мгновенно показать главную (без анимации) и снять запись истории. */
+function goHome() {
+  const home = document.getElementById('screen-home');
+  document.querySelectorAll('.screen.active').forEach(s => { if (s !== home) s.classList.remove('active'); });
+  home.classList.remove('slide-out');
+  home.classList.add('active');
+  if (history.state && history.state.odindva) {
+    _popIgnore++;
+    history.back();
+  }
+}
+
+/** Что значит «назад» на текущем экране. Вызывается и кнопками, и popstate. */
+function handleBack() {
+  switch (currentScreenId()) {
+    case 'screen-create': {
+      stopMusicPreview();
+      const editId = document.getElementById('screen-create').dataset.editId;
+      if (editId && detailWorkout && String(detailWorkout.id) === String(editId)) {
+        openDetail(detailWorkout);
+        return;
+      }
+      break;
+    }
+    case 'screen-timer':
+      abortWorkout();
+      break;
+    case 'screen-results':
+      stopPhaseMusic();
+      renderHome();
+      break;
+  }
+  goHome();
+}
+
+window.addEventListener('popstate', () => {
+  if (_popIgnore > 0) { _popIgnore--; return; }
+  handleBack();
+});
 
 /* ===== HOME ===== */
 function renderHome() {
@@ -435,12 +595,16 @@ function renderHome() {
   state.workouts.forEach((w, i) => {
     const card = document.createElement('div');
     card.className = 'workout-card';
+    card.setAttribute('role', 'button');
+    card.tabIndex = 0;
     card.style.animationDelay = `${i * 0.05}s`;
+    const exCount = w.exercises.length;
+    const total = (w.prepTime || 0) + w.exercises.reduce((s, ex) => s + (ex.duration || 0) + (ex.rest || 0), 0);
     card.innerHTML = `
       <div class="workout-card-icon">${workoutIcon(w.icon)}</div>
       <div class="workout-card-info">
         <div class="workout-card-name">${escHtml(w.name)}</div>
-        <div class="workout-card-meta">${w.intervals} упражнений · ${fmtMin((w.prepTime || 0) + w.exercises.reduce((s, ex) => s + (ex.duration || 0) + (ex.rest || 0), 0))} итого</div>
+        <div class="workout-card-meta">${plural(exCount, 'упражнение', 'упражнения', 'упражнений')} · ${fmtMin(total)} итого</div>
       </div>
       <div class="workout-card-arrow">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
@@ -448,6 +612,9 @@ function renderHome() {
     `;
 
     card.addEventListener('click', () => openDetail(w));
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(w); }
+    });
 
     list.appendChild(card);
   });
@@ -535,24 +702,40 @@ function openDetail(w) {
     musicRow.style.display = 'none';
   }
 
+  // Человек, скорее всего, сейчас нажмёт «Начать» — пусть демо подтянется заранее
+  if (workoutUsesDemo(w)) ensureDemoMusic();
+
   showScreen('screen-detail');
 }
 
-function showConfirm(msg, onConfirm) {
+/* ===== DIALOGS ===== */
+function showConfirm(msg, onConfirm, { okLabel = 'Удалить', alert = false } = {}) {
   const overlay = document.getElementById('confirm-overlay');
   document.getElementById('confirm-msg').textContent = msg;
   overlay.style.display = 'flex';
   const okBtn = document.getElementById('confirm-ok');
   const cancelBtn = document.getElementById('confirm-cancel');
+  okBtn.textContent = okLabel;
+  okBtn.classList.toggle('confirm-btn-neutral', alert);
+  cancelBtn.style.display = alert ? 'none' : '';
   function dismiss() {
     overlay.style.display = 'none';
     okBtn.removeEventListener('click', onOk);
     cancelBtn.removeEventListener('click', onCancel);
+    document.removeEventListener('keydown', onKey);
   }
-  function onOk() { dismiss(); onConfirm(); }
+  function onOk() { dismiss(); if (onConfirm) onConfirm(); }
   function onCancel() { dismiss(); }
+  function onKey(e) { if (e.key === 'Escape') onCancel(); }
   okBtn.addEventListener('click', onOk);
   cancelBtn.addEventListener('click', onCancel);
+  document.addEventListener('keydown', onKey);
+  okBtn.focus();
+}
+
+/** Сообщение с одной кнопкой — для ошибок, а не для удаления. */
+function showAlert(msg) {
+  showConfirm(msg, null, { okLabel: 'Понятно', alert: true });
 }
 
 function openGearSheet() {
@@ -579,25 +762,33 @@ document.getElementById('sheet-export').addEventListener('click', () => {
   if (detailWorkout) exportWorkout(detailWorkout);
 });
 
+/** JSON-файл тренировки: без названий треков — сами треки в файл не попадают. */
+function workoutExportFile(w) {
+  const clean = sanitizeWorkout(w) || w;
+  const data = { version: 1, exported: new Date().toISOString(), workouts: [clean] };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const date = new Date().toISOString().slice(0, 10);
+  const filename = `odin-dva-${w.name.replace(/[^a-zA-Zа-яА-ЯёЁ0-9]/g, '_')}-${date}.json`;
+  return { blob, filename };
+}
+
 document.getElementById('sheet-share').addEventListener('click', async () => {
   closeGearSheet();
   if (!detailWorkout) return;
   const w = detailWorkout;
-  const data = { version: 1, exported: new Date().toISOString(), workouts: [w] };
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const date = new Date().toISOString().slice(0, 10);
-  const filename = `odin-dva-${w.name.replace(/[^a-zA-Zа-яА-Я0-9]/g, '_')}-${date}.json`;
+  const { blob, filename } = workoutExportFile(w);
   const file = new File([blob], filename, { type: 'application/json' });
+  // Делиться есть смысл только файлом: текст со ссылкой получателю импортировать
+  // нечем. Где файлы через share не ходят (часть десктопов) — просто скачиваем.
+  if (!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] }))) {
+    exportWorkout(w);
+    showToast('Файл тренировки скачан');
+    return;
+  }
   try {
-    // Try sharing with file first (iOS, macOS Safari, Android Chrome)
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ title: `${w.name} — ОДИН·ДВА`, text: `Тренировка «${w.name}»\nhttps://odin-dva.ru`, files: [file] });
-    } else {
-      // Desktop Chrome/Edge: share without file — opens OS share sheet
-      await navigator.share({ title: `${w.name} — ОДИН·ДВА`, text: `Тренировка «${w.name}» из ОДИН·ДВА\nhttps://odin-dva.ru` });
-    }
+    await navigator.share({ title: `${w.name} — ОДИН·ДВА`, text: `Тренировка «${w.name}»\nhttps://odin-dva.ru`, files: [file] });
   } catch (err) {
-    if (err.name !== 'AbortError') exportWorkout(w); // last resort: download
+    if (err && err.name !== 'AbortError') exportWorkout(w); // last resort: download
   }
 });
 document.getElementById('sheet-cancel').addEventListener('click', closeGearSheet);
@@ -610,11 +801,7 @@ document.getElementById('sheet-delete').addEventListener('click', () => {
     showConfirm(`Удалить «${w.name}»?`, () => {
       deleteAllMusicBlobs(w.id);
       deleteWorkout(w.id);
-      const home = document.getElementById('screen-home');
-      const detail = document.getElementById('screen-detail');
-      detail.classList.remove('active');
-      home.classList.remove('slide-out');
-      home.classList.add('active');
+      goHome();
       renderHome();
       showToast('Тренировка удалена');
     });
@@ -637,22 +824,12 @@ document.getElementById('sheet-duplicate').addEventListener('click', () => {
   state.workouts.push(dup);
   saveWorkouts();
   renderHome();
-  const home = document.getElementById('screen-home');
-  const detail = document.getElementById('screen-detail');
-  detail.classList.remove('active');
-  home.classList.remove('slide-out');
-  home.classList.add('active');
+  goHome();
   vibrate([20, 50, 20]);
   showToast('Дубликат создан');
 });
 
-document.getElementById('btn-back-detail').addEventListener('click', () => {
-  const home = document.getElementById('screen-home');
-  const detail = document.getElementById('screen-detail');
-  detail.classList.remove('active');
-  home.classList.remove('slide-out');
-  home.classList.add('active');
-});
+document.getElementById('btn-back-detail').addEventListener('click', handleBack);
 
 document.getElementById('btn-start-workout').addEventListener('click', () => {
   if (detailWorkout) startWorkout(detailWorkout);
@@ -717,22 +894,28 @@ function fmtTotalTime(s) {
 
 let progressDetailWorkout = null; // workout name key for current detail
 
+// История группируется по id тренировки; у старых записей id нет — там по названию.
+function historyGroupKey(item) {
+  return item.workoutId != null ? `id:${item.workoutId}` : `name:${item.workoutName}`;
+}
+
 function renderProgress() {
   const list = document.getElementById('workouts-list');
   if (!list) return;
   const old = list.querySelector('.progress-section');
   if (old) old.remove();
 
-  const history = JSON.parse(localStorage.getItem('odindva_history') || '[]');
+  const history = loadHistory();
   if (history.length === 0) return;
 
-  // Group by workout name
+  // Group by workout (newest record first — its name is the current one)
   const groups = {};
   history.forEach((item, idx) => {
-    const key = item.workoutName;
+    const key = historyGroupKey(item);
     if (!groups[key]) {
       groups[key] = {
-        name: key,
+        key,
+        name: item.workoutName,
         icon: item.icon || 'zap',
         sessions: [],
         totalTime: 0,
@@ -760,7 +943,7 @@ function renderProgress() {
   header.className = 'progress-header';
   header.innerHTML = `
     <span class="progress-header-title">Прогресс</span>
-    <span class="progress-header-stats">${grandSessions} сессий · ${fmtTotalTime(grandTime)}</span>
+    <span class="progress-header-stats">${plural(grandSessions, 'сессия', 'сессии', 'сессий')} · ${fmtTotalTime(grandTime)}</span>
   `;
   section.appendChild(header);
 
@@ -769,15 +952,15 @@ function renderProgress() {
   section.appendChild(rowsWrap);
 
   const RU_MONTHS_SHORT = ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
-  const RU_DAYS_SHORT = ['вс','пн','вт','ср','чт','пт','сб'];
 
   cards.forEach((group) => {
     const d = new Date(group.lastDate);
-    const sessWord = group.sessions.length === 1 ? 'сессия' :
-      (group.sessions.length < 5 ? 'сессии' : 'сессий');
+    const sessWord = pluralWord(group.sessions.length, 'сессия', 'сессии', 'сессий');
 
     const card = document.createElement('div');
     card.className = 'progress-card';
+    card.setAttribute('role', 'button');
+    card.tabIndex = 0;
     card.innerHTML = `
       <div class="pcard-top">
         <span class="pcard-sessions">${group.sessions.length}</span>
@@ -790,6 +973,9 @@ function renderProgress() {
       </div>
     `;
     card.addEventListener('click', () => openProgressDetail(group));
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProgressDetail(group); }
+    });
     rowsWrap.appendChild(card);
   });
 
@@ -797,14 +983,14 @@ function renderProgress() {
 }
 
 function deleteHistoryItem(id) {
-  const history = JSON.parse(localStorage.getItem('odindva_history') || '[]');
+  const history = loadHistory();
   const idx = history.findIndex(item => item.id === id);
   if (idx !== -1) history.splice(idx, 1);
-  localStorage.setItem('odindva_history', JSON.stringify(history));
+  saveHistory(history);
 }
 
 function openProgressDetail(group) {
-  progressDetailWorkout = group.name;
+  progressDetailWorkout = group.key;
 
   document.getElementById('pdet-header-icon').innerHTML = workoutIcon(group.icon, 20);
   document.getElementById('pdet-header-name').textContent = group.name;
@@ -833,9 +1019,9 @@ function openProgressDetail(group) {
         <div class="pdet-td-date-sub">${dateSub}</div>
       </td>
       <td class="pdet-td-time">${fmtMin(session.totalTime)}</td>
-      <td class="pdet-td-ex">${session.exercises || 0}</td>
+      <td class="pdet-td-ex">${Number(session.exercises) || 0}</td>
       <td class="pdet-td-del">
-        <button class="pdet-del-btn" aria-label="Удалить">
+        <button class="pdet-del-btn" aria-label="Удалить запись">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
         </button>
       </td>
@@ -855,13 +1041,7 @@ function openProgressDetail(group) {
           document.getElementById('pdet-sum-time').textContent = fmtMin(group.totalTime);
           document.getElementById('pdet-sum-ex').textContent = group.totalExercises;
           renderProgress();
-          if (group.sessions.length === 0) {
-            const home = document.getElementById('screen-home');
-            const det = document.getElementById('screen-progress-detail');
-            det.classList.remove('active');
-            home.classList.remove('slide-out');
-            home.classList.add('active');
-          }
+          if (group.sessions.length === 0) goHome();
         }, 220);
       });
     });
@@ -885,7 +1065,10 @@ let formMusicMuted = { work: false, rest: false, fin: false };
 function updateMusicMuteUI() {
   ['work', 'rest', 'fin'].forEach(p => {
     const btn = document.getElementById(`music-mute-${p}`);
-    if (btn) btn.classList.toggle('muted', formMusicMuted[p]);
+    if (btn) {
+      btn.classList.toggle('muted', formMusicMuted[p]);
+      btn.setAttribute('aria-pressed', formMusicMuted[p] ? 'true' : 'false');
+    }
   });
 }
 
@@ -909,6 +1092,7 @@ let _previewObjUrl = null;
 let _previewGeneration = 0;
 
 function stopMusicPreview() {
+  _previewGeneration++;
   if (_previewAudio) {
     _previewAudio.pause();
     _previewAudio.src = '';
@@ -926,6 +1110,7 @@ function setPreviewBtnState(btn, playing) {
   btn.querySelector('.icon-play').style.display = playing ? 'none' : '';
   btn.querySelector('.icon-stop').style.display = playing ? '' : 'none';
   btn.classList.toggle('music-preview-playing', playing);
+  btn.setAttribute('aria-label', playing ? 'Остановить' : 'Прослушать');
 }
 
 async function toggleMusicPreview(phase) {
@@ -949,7 +1134,7 @@ async function toggleMusicPreview(phase) {
   }
   // Если пока грузили blob, пользователь нажал другую кнопку — выходим
   if (generation !== _previewGeneration) return;
-  if (!blob) return;
+  if (!blob) { showToast('Музыка пока не загрузилась'); return; }
 
   _previewObjUrl = URL.createObjectURL(blob);
   _previewAudio = new Audio(_previewObjUrl);
@@ -1002,6 +1187,13 @@ function setFormMusicUI(phase, name) {
   document.getElementById(`music-file-input-${phase}`).addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    // Трек декодируется в память целиком: час музыки — это больше гигабайта,
+    // на телефоне вкладка такого не переживёт.
+    if (file.size > 40 * 1024 * 1024) {
+      showAlert('Файл больше 40 МБ. Возьмите трек короче или в меньшем битрейте.');
+      e.target.value = '';
+      return;
+    }
     formMusic[phase].blob = file;
     formMusic[phase].action = 'set';
     setFormMusicUI(phase, file.name);
@@ -1034,70 +1226,6 @@ function updateStepperDisplay() {
   document.getElementById('val-prepTime').textContent = formSettings.prepTime;
 }
 
-/* ===== DOUBLETAP-TO-EDIT для цифр времени ===== */
-function setupLongpressEdit(valSpan, getVal, setVal, min, max) {
-  const container = valSpan.parentNode; // .exercise-dur
-
-  const inp = document.createElement('input');
-  inp.type = 'tel';
-  inp.inputMode = 'numeric';
-  inp.pattern = '[0-9]*';
-  inp.className = 'ex-dur-inline-input';
-  inp.setAttribute('aria-label', 'Время, секунды');
-  inp.style.display = 'none';
-  container.insertBefore(inp, valSpan.nextSibling);
-
-  let lastTap = 0;
-
-  function openEdit() {
-    inp.value = getVal();
-    valSpan.style.visibility = 'hidden';
-    inp.style.display = 'block';
-    inp.focus();   // синхронно внутри touchend/dblclick — iOS Safari разрешает
-    inp.select();
-    vibrate([15]);
-  }
-
-  function commitEdit() {
-    const raw = parseInt(inp.value, 10);
-    const valid = !isNaN(raw) ? Math.min(max, Math.max(min, raw)) : getVal();
-    setVal(valid);
-    valSpan.textContent = valid;
-    inp.style.display = 'none';
-    valSpan.style.visibility = '';
-    vibrate([10]);
-  }
-
-  inp.addEventListener('blur', commitEdit);
-  inp.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
-  });
-  inp.addEventListener('touchstart', e => e.stopPropagation());
-  inp.addEventListener('pointerdown', e => e.stopPropagation());
-
-  // Touch: двойной тап — детектируем в touchstart, фокусируем тут же.
-  // iOS Safari разрешает focus() ТОЛЬКО в touchstart/touchend внутри user-gesture,
-  // причём touchstart надёжнее при наличии overflow-scroll родителя.
-  valSpan.addEventListener('touchstart', e => {
-    const now = Date.now();
-    if (now - lastTap < 400) {
-      // Второй тап — открываем
-      e.preventDefault();   // не допускаем scroll и zoom
-      e.stopPropagation();
-      lastTap = 0;
-      openEdit();
-    } else {
-      lastTap = now;
-    }
-  }, { passive: false });
-
-  // Desktop: нативный dblclick
-  valSpan.addEventListener('dblclick', e => {
-    e.preventDefault();
-    openEdit();
-  });
-}
-
 function addExercise(name = '', duration = null, rest = null, silent = false) {
   const lastEx = formExercises.length > 0 ? formExercises[formExercises.length - 1] : null;
   const dur = (duration !== null && duration > 0) ? duration : (lastEx ? lastEx.duration : formSettings.work);
@@ -1117,8 +1245,8 @@ function addExercise(name = '', duration = null, rest = null, silent = false) {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="4" y1="8" x2="20" y2="8"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="16" x2="20" y2="16"/></svg>
       </div>
       <div class="exercise-num">${idx + 1}</div>
-      <input type="text" class="exercise-input" placeholder="Название упражнения" value="${escHtml(name)}" />
-      <button class="btn-del-exercise" aria-label="Удалить">
+      <input type="text" class="exercise-input" placeholder="Название упражнения" maxlength="${LIMITS.name}" aria-label="Название упражнения ${idx + 1}" value="${escHtml(name)}" />
+      <button class="btn-del-exercise" aria-label="Удалить упражнение">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -1126,17 +1254,17 @@ function addExercise(name = '', duration = null, rest = null, silent = false) {
       <div class="ex-timing-row">
         <span class="ex-dur-label">Работа</span>
         <div class="exercise-dur">
-          <button class="ex-dur-btn ex-dur-minus">−</button>
-          <input type="tel" inputmode="numeric" pattern="[0-9]*" class="ex-dur-val" value="${dur}" />
-          <button class="ex-dur-btn ex-dur-plus">+</button>
+          <button class="ex-dur-btn ex-dur-minus" aria-label="Работа: минус 5 секунд">−</button>
+          <input type="tel" inputmode="numeric" pattern="[0-9]*" class="ex-dur-val" aria-label="Работа, секунды" value="${dur}" />
+          <button class="ex-dur-btn ex-dur-plus" aria-label="Работа: плюс 5 секунд">+</button>
         </div>
       </div>
       <div class="ex-timing-row">
         <span class="ex-dur-label">Отдых</span>
         <div class="exercise-dur">
-          <button class="ex-dur-btn ex-rest-minus">−</button>
-          <input type="tel" inputmode="numeric" pattern="[0-9]*" class="ex-rest-val" value="${rst}" />
-          <button class="ex-dur-btn ex-rest-plus">+</button>
+          <button class="ex-dur-btn ex-rest-minus" aria-label="Отдых: минус 5 секунд">−</button>
+          <input type="tel" inputmode="numeric" pattern="[0-9]*" class="ex-rest-val" aria-label="Отдых, секунды" value="${rst}" />
+          <button class="ex-dur-btn ex-rest-plus" aria-label="Отдых: плюс 5 секунд">+</button>
         </div>
       </div>
     </div>
@@ -1153,19 +1281,19 @@ function addExercise(name = '', duration = null, rest = null, silent = false) {
   // +/− обновляют модель и поле
   item.querySelector('.ex-dur-minus').addEventListener('click', () => {
     const found = formExercises.find(x => x.id === ex.id);
-    if (found) { found.duration = Math.max(5, found.duration - 5); durInp.value = found.duration; vibrate([10]); }
+    if (found) { found.duration = Math.max(LIMITS.duration.min, found.duration - 5); durInp.value = found.duration; vibrate([10]); }
   });
   item.querySelector('.ex-dur-plus').addEventListener('click', () => {
     const found = formExercises.find(x => x.id === ex.id);
-    if (found) { found.duration = Math.min(1200, found.duration + 5); durInp.value = found.duration; vibrate([10]); }
+    if (found) { found.duration = Math.min(LIMITS.duration.max, found.duration + 5); durInp.value = found.duration; vibrate([10]); }
   });
   item.querySelector('.ex-rest-minus').addEventListener('click', () => {
     const found = formExercises.find(x => x.id === ex.id);
-    if (found) { found.rest = Math.max(0, found.rest - 5); restInp.value = found.rest; vibrate([10]); }
+    if (found) { found.rest = Math.max(LIMITS.rest.min, found.rest - 5); restInp.value = found.rest; vibrate([10]); }
   });
   item.querySelector('.ex-rest-plus').addEventListener('click', () => {
     const found = formExercises.find(x => x.id === ex.id);
-    if (found) { found.rest = Math.min(300, found.rest + 5); restInp.value = found.rest; vibrate([10]); }
+    if (found) { found.rest = Math.min(LIMITS.rest.max, found.rest + 5); restInp.value = found.rest; vibrate([10]); }
   });
 
   // Ручной ввод: blur валидирует и сохраняет в модель
@@ -1173,7 +1301,7 @@ function addExercise(name = '', duration = null, rest = null, silent = false) {
     const found = formExercises.find(x => x.id === ex.id);
     if (!found) return;
     const raw = parseInt(durInp.value, 10);
-    found.duration = isNaN(raw) ? found.duration : Math.min(1200, Math.max(5, raw));
+    found.duration = isNaN(raw) ? found.duration : Math.min(LIMITS.duration.max, Math.max(LIMITS.duration.min, raw));
     durInp.value = found.duration;
   });
   durInp.addEventListener('focus', () => durInp.select());
@@ -1182,7 +1310,7 @@ function addExercise(name = '', duration = null, rest = null, silent = false) {
     const found = formExercises.find(x => x.id === ex.id);
     if (!found) return;
     const raw = parseInt(restInp.value, 10);
-    found.rest = isNaN(raw) ? found.rest : Math.min(300, Math.max(0, raw));
+    found.rest = isNaN(raw) ? found.rest : Math.min(LIMITS.rest.max, Math.max(LIMITS.rest.min, raw));
     restInp.value = found.rest;
   });
   restInp.addEventListener('focus', () => restInp.select());
@@ -1191,6 +1319,9 @@ function addExercise(name = '', duration = null, rest = null, silent = false) {
     formExercises = formExercises.filter(x => x.id !== ex.id);
     formSettings.intervals = Math.max(0, formSettings.intervals - 1);
     updateStepperDisplay();
+    // Помечаем сразу: saveWorkout() такие строки не читает, даже если нажать
+    // «Сохранить» до конца анимации
+    item.classList.add('removing');
     item.style.transform = 'translateX(-20px)';
     item.style.opacity = '0';
     setTimeout(() => {
@@ -1207,7 +1338,7 @@ function addExercise(name = '', duration = null, rest = null, silent = false) {
 }
 
 function rebuildExerciseNums() {
-  document.querySelectorAll('.exercise-item .exercise-num').forEach((el, i) => {
+  document.querySelectorAll('.exercise-item:not(.removing) .exercise-num').forEach((el, i) => {
     el.textContent = i + 1;
   });
 }
@@ -1301,22 +1432,27 @@ function initExerciseDragDrop() {
 }
 
 function saveWorkout() {
-  const name = document.getElementById('workout-name').value.trim();
+  const name = document.getElementById('workout-name').value.trim().slice(0, LIMITS.name);
   if (!name) {
     flashInput(document.getElementById('workout-name'));
     return;
   }
 
-  const inputs = document.querySelectorAll('#exercises-list .exercise-input');
-  const exercises = Array.from(inputs).map((inp, i) => ({
-    id: i + 1,
-    name: inp.value.trim() || `Упражнение ${i + 1}`,
-    duration: formExercises[i] ? formExercises[i].duration : formSettings.work,
-    rest: formExercises[i] !== undefined ? formExercises[i].rest : formSettings.rest,
-  }));
+  // Упражнения собираем по id строки, а не по индексу: порядок в DOM и в модели
+  // после перетаскивания и удаления может не совпадать
+  const items = document.querySelectorAll('#exercises-list .exercise-item:not(.removing)');
+  const exercises = Array.from(items).map((item, i) => {
+    const model = formExercises.find(x => String(x.id) === item.dataset.id) || {};
+    return {
+      id: i + 1,
+      name: item.querySelector('.exercise-input').value.trim().slice(0, LIMITS.name) || `Упражнение ${i + 1}`,
+      duration: model.duration || formSettings.work,
+      rest: model.rest !== undefined ? model.rest : formSettings.rest,
+    };
+  });
 
   if (exercises.length === 0) {
-    exercises.push({ id: 1, name: 'Упражнение' });
+    exercises.push({ id: 1, name: 'Упражнение', duration: formSettings.work, rest: formSettings.rest });
   }
 
   const editId = document.getElementById('screen-create').dataset.editId;
@@ -1359,6 +1495,7 @@ function saveWorkout() {
       });
     }
     document.getElementById('screen-create').dataset.editId = '';
+    stopMusicPreview();
     saveWorkouts();
     renderHome();
     // Go back to detail
@@ -1392,14 +1529,14 @@ function saveWorkout() {
     if (formMusic[p].blob) saveMusicBlob(workout.id, p, formMusic[p].blob).catch(() => {});
   });
 
+  stopMusicPreview();
   state.workouts.unshift(workout);
   saveWorkouts();
   renderHome();
   showToast('Тренировка создана');
-  showScreen('screen-home', false);
+  goHome();
   const home = document.getElementById('screen-home');
   home.style.transform = 'translateX(-40%)';
-  home.classList.add('active');
   void home.offsetWidth;
   home.style.transform = '';
 }
@@ -1407,6 +1544,7 @@ function saveWorkout() {
 function flashInput(el) {
   el.style.borderColor = 'var(--accent2)';
   el.style.animation = 'none';
+  el.focus();
   setTimeout(() => { el.style.borderColor = ''; }, 600);
 }
 
@@ -1425,31 +1563,59 @@ const CIRCUMFERENCE = 2 * Math.PI * 120; // 753.98
 
 function startWorkout(workout) {
   requestWakeLock();
-  track('timer_start', { exercises: (workout.exercises || []).length });
+  timer.session++;
   timer.workout = workout;
   timer.currentRound = 0;
   timer.currentExIdx = 0;
   timer.phase = 'idle';
   timer.timeLeft = 0;
+  timer.prepLeft = 0;
   timer.totalElapsed = 0;
   timer.log = [];
   timer.paused = false;
+  timer.starting = false;
   clearInterval(timer.intervalId);
 
+  if (workoutUsesDemo(workout)) ensureDemoMusic();
+
   document.getElementById('timer-workout-name').textContent = workout.name;
-  renderIntervalDots(workout.intervals);
+  document.getElementById('timer-round-label').textContent = `Упражнение 1/${workout.exercises.length}`;
+  renderIntervalDots(workout.exercises.length);
   setCircleProgress(0);
   setCircleColor('work');
 
   updateExerciseLabel('В ожидании', 'idle');
   document.getElementById('circle-time').textContent = '▶';
   document.getElementById('circle-sub').textContent = 'нажми чтобы начать';
+  document.getElementById('prep-overlay').style.display = 'none';
 
   showScreen('screen-timer');
   setTimeout(() => {
     document.getElementById('circle-tap').classList.add('hint');
     setTimeout(() => document.getElementById('circle-tap').classList.remove('hint'), 5000);
   }, 600);
+}
+
+/** Остановить тренировку досрочно и привести таймер в исходное состояние. */
+function abortWorkout() {
+  const wasRunning = timer.workout && timer.phase !== 'idle' && timer.phase !== 'done';
+  if (wasRunning) {
+    track('workout_abort', { phase: timer.phase, elapsed_sec: Math.round(timer.totalElapsed) });
+  }
+  timer.session++;
+  clearInterval(timer.intervalId);
+  timer.intervalId = null;
+  timer.phase = 'idle';
+  timer.paused = false;
+  timer.starting = false;
+  timer.log = [];
+  timer.workout = null;
+  releaseWakeLock();
+  hideSkipBtn();
+  stopPhaseMusic();
+  document.getElementById('circle-pulse').classList.remove('beat');
+  document.getElementById('circle-tap').classList.remove('hint');
+  document.getElementById('prep-overlay').style.display = 'none';
 }
 
 function renderIntervalDots(count) {
@@ -1464,7 +1630,7 @@ function renderIntervalDots(count) {
 }
 
 function updateDots(currentRound) {
-  const total = timer.workout.intervals;
+  const total = timer.workout.exercises.length;
   for (let i = 0; i < total; i++) {
     const dot = document.getElementById(`dot-${i}`);
     if (!dot) continue;
@@ -1526,13 +1692,26 @@ function tickTime() {
 
 // Main tap handler
 document.getElementById('circle-tap').addEventListener('click', handleTap);
+document.getElementById('circle-tap').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleTap(); }
+});
+// Экран подготовки лежит поверх круга — тап по нему тоже пауза/продолжить
+document.getElementById('prep-overlay').addEventListener('click', () => {
+  if (timer.phase === 'prep') togglePause();
+});
 
 function handleTap() {
   unlockAudioSync();
   if (timer.phase === 'idle') {
+    if (timer.starting || !timer.workout) return;   // второй тап, пока ждём аудио
+    timer.starting = true;
+    const session = timer.session;
     // Wait for both AudioContext.resume() and beep buffers before starting prep
     Promise.all([_ctxResumePromise, _beepBuffersPromise]).then(() => {
-      beginPrep();
+      // Пока ждали, тренировку могли остановить или запустить заново
+      if (session !== timer.session) return;
+      timer.starting = false;
+      if (timer.phase === 'idle' && timer.workout) beginPrep();
     });
   } else if (timer.phase === 'done') {
     // do nothing, results screen handles it
@@ -1545,12 +1724,17 @@ function togglePause() {
   timer.paused = !timer.paused;
   const sub = document.getElementById('circle-sub');
   const pulse = document.getElementById('circle-pulse');
+  const prepLabel = document.querySelector('#prep-overlay .prep-label');
   if (timer.paused) {
-    sub.textContent = 'пауза · тап продолжить';
+    // В подготовке круг закрыт оверлеем — подпись под ним только просвечивает
+    sub.textContent = timer.phase === 'prep' ? '' : 'пауза · тап продолжить';
+    if (prepLabel) prepLabel.textContent = 'ПАУЗА · ТАП ПРОДОЛЖИТЬ';
     pulse.classList.remove('beat');
     clearInterval(timer.intervalId);
     pausePhaseMusic();
   } else {
+    if (prepLabel) prepLabel.textContent = 'ГОТОВЬСЯ';
+    if (timer.phase === 'prep') { sub.textContent = ''; runPrepTick(); return; }
     sub.textContent = phaseSubLabel(timer.phase);
     pulse.classList.add('beat');
     resumePhaseMusic();
@@ -1563,34 +1747,48 @@ function phaseSubLabel(phase) {
   return labels[phase] || '';
 }
 
+function prepSignal(count) {
+  // Beep only in last 3 seconds
+  if (count <= 3) { beepTick(); vibrate([30]); } else { vibrate([10]); }
+}
+
 function beginPrep() {
+  track('timer_start', { exercises: timer.workout.exercises.length });
   timer.phase = 'prep';
+  timer.paused = false;
   timer.startTs = Date.now();
   document.getElementById('circle-time').textContent = '';
   document.getElementById('circle-sub').textContent = '';
 
   const overlay = document.getElementById('prep-overlay');
   const countEl = document.getElementById('prep-count');
+  const prepLabel = overlay.querySelector('.prep-label');
+  if (prepLabel) prepLabel.textContent = 'ГОТОВЬСЯ';
   overlay.style.display = 'flex';
   setCircleColor('prep');
 
-  const prepTime = timer.workout.prepTime || 3;
-  let count = prepTime;
-  countEl.textContent = count;
-  // Beep only in last 3 seconds
-  if (count <= 3) { beepTick(); vibrate([30]); } else { vibrate([10]); }
+  timer.prepLeft = timer.workout.prepTime || 3;
+  countEl.textContent = timer.prepLeft;
+  prepSignal(timer.prepLeft);
+  runPrepTick();
+}
 
-  const pid = setInterval(() => {
-    count--;
-    if (count <= 0) {
-      clearInterval(pid);
-      overlay.style.display = 'none';
+// Отсчёт подготовки идёт на том же timer.intervalId, что и рабочие фазы:
+// стоп и пауза гасят его одним clearInterval, ничего не остаётся висеть.
+function runPrepTick() {
+  clearInterval(timer.intervalId);
+  const countEl = document.getElementById('prep-count');
+  timer.intervalId = setInterval(() => {
+    timer.prepLeft--;
+    if (timer.prepLeft <= 0) {
+      clearInterval(timer.intervalId);
+      document.getElementById('prep-overlay').style.display = 'none';
       beepGo();
       vibrate([60]);
       startRound(0);
     } else {
-      countEl.textContent = count;
-      if (count <= 3) { beepTick(); vibrate([30]); } else { vibrate([10]); }
+      countEl.textContent = timer.prepLeft;
+      prepSignal(timer.prepLeft);
     }
   }, 1000);
 }
@@ -1626,7 +1824,7 @@ function startRound(roundIdx) {
   const exIdx = roundIdx % exCount;
   timer.currentExIdx = exIdx;
 
-  const roundLabel = `Упражнение ${roundIdx + 1}/${workout.intervals}`;
+  const roundLabel = `Упражнение ${roundIdx + 1}/${exCount}`;
   document.getElementById('timer-round-label').textContent = roundLabel;
 
   updateDots(roundIdx);
@@ -1671,6 +1869,7 @@ function runTick() {
 
 function renderTimer() {
   const workout = timer.workout;
+  if (!workout) return;
   let total;
   if (timer.phase === 'work') {
     const exIdx = timer.currentExIdx || 0;
@@ -1686,7 +1885,7 @@ function renderTimer() {
   timeEl.textContent = fmtSec(timer.timeLeft);
   tickTime();
 
-  const fraction = timer.timeLeft / total;
+  const fraction = total > 0 ? timer.timeLeft / total : 0;
   setCircleProgress(fraction);
 
   // Last 3 seconds warning beeps (but not on very short intervals)
@@ -1699,6 +1898,7 @@ function renderTimer() {
 
 function onPhaseEnd() {
   const workout = timer.workout;
+  if (!workout) return;
   flashCircle();
   beepEnd();
   vibrate([80]);
@@ -1730,7 +1930,7 @@ function afterRest() {
   const workout = timer.workout;
   const nextRound = timer.currentRound + 1;
 
-  if (nextRound >= workout.intervals) {
+  if (nextRound >= workout.exercises.length) {
     finishWorkout();
   } else {
     startRound(nextRound);
@@ -1771,18 +1971,19 @@ function showResults() {
   });
 
   // Save history to localStorage
-  const history = JSON.parse(localStorage.getItem('odindva_history') || '[]');
+  const history = loadHistory();
   history.unshift({
     id: Date.now(),
+    workoutId: workout.id,
     workoutName: workout.name,
     icon: workout.icon || 'zap',
-    rounds: workout.intervals,
+    rounds: workout.exercises.length,
     totalTime: timer.totalElapsed,
     exercises: workout.exercises.length,
     log: [...timer.log],
     date: new Date().toISOString(),
   });
-  localStorage.setItem('odindva_history', JSON.stringify(history.slice(0, 100)));
+  saveHistory(history);
 
   showScreen('screen-results');
   spawnConfetti();
@@ -1791,6 +1992,7 @@ function showResults() {
 function spawnConfetti() {
   const area = document.getElementById('confetti-area');
   area.innerHTML = '';
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const colors = ['#7c6fff', '#ff6f84', '#ffd166', '#4ecdc4', '#a8ff78', '#f7971e'];
   for (let i = 0; i < 80; i++) {
     const piece = document.createElement('div');
@@ -1812,25 +2014,11 @@ function spawnConfetti() {
 }
 
 /* ===== STOP TIMER ===== */
-document.getElementById('btn-stop-timer').addEventListener('click', () => {
-  clearInterval(timer.intervalId);
-  timer.phase = 'idle';
-  timer.log = [];
-  releaseWakeLock();
-  hideSkipBtn();
-  stopPhaseMusic();
-  document.getElementById('circle-pulse').classList.remove('beat');
-  document.getElementById('prep-overlay').style.display = 'none';
-
-  const home = document.getElementById('screen-home');
-  const timer_screen = document.getElementById('screen-timer');
-  timer_screen.classList.remove('active');
-  home.classList.remove('slide-out');
-  home.classList.add('active');
-});
+document.getElementById('btn-stop-timer').addEventListener('click', handleBack);
 
 document.getElementById('btn-skip-phase').addEventListener('click', () => {
   if (timer.phase !== 'work' && timer.phase !== 'rest') return;
+  if (timer.paused) togglePause();
   clearInterval(timer.intervalId);
   vibrate([30]);
   hideSkipBtn();
@@ -1838,23 +2026,15 @@ document.getElementById('btn-skip-phase').addEventListener('click', () => {
 });
 
 /* ===== RESULTS BACK ===== */
-document.getElementById('btn-results-home').addEventListener('click', () => {
-  stopPhaseMusic();
-  showScreen('screen-home', false);
-  const home = document.getElementById('screen-home');
-  home.style.transform = 'translateX(0)';
-  home.classList.add('active');
-  document.getElementById('screen-results').classList.remove('active');
-  renderHome();
-});
+document.getElementById('btn-results-home').addEventListener('click', handleBack);
 
 /* ===== STEPPERS ===== */
 document.querySelectorAll('.step-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     const target = btn.dataset.target;
     const dir = parseInt(btn.dataset.dir);
-  const mins = { intervals: 1, prepTime: 3 };
-  const maxs = { intervals: 30, prepTime: 30 };
+    const mins = { intervals: 1, prepTime: LIMITS.prepTime.min };
+    const maxs = { intervals: 30, prepTime: LIMITS.prepTime.max };
 
     formSettings[target] = Math.max(mins[target], Math.min(maxs[target], formSettings[target] + dir));
     updateStepperDisplay();
@@ -1879,19 +2059,16 @@ function closeSettingsSheet() {
 }
 
 function exportWorkout(workout) {
-  const data = {
-    version: 1,
-    exported: new Date().toISOString(),
-    workouts: [workout],
-  };
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const { blob, filename } = workoutExportFile(workout);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  const date = new Date().toISOString().slice(0, 10);
   a.href = url;
-  a.download = `odindva-${workout.name.replace(/[^a-zA-Zа-яА-Я0-9]/g, '_')}-${date}.json`;
+  a.download = filename;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  // Отзывать сразу нельзя: часть браузеров начинает скачивание асинхронно
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 function importWorkouts(file) {
@@ -1900,26 +2077,30 @@ function importWorkouts(file) {
   reader.onload = (e) => {
     try {
       const data = JSON.parse(e.target.result);
-      if (!data.workouts || !Array.isArray(data.workouts)) throw new Error('bad format');
-      const incoming = data.workouts.filter(w =>
-        w && typeof w.id !== 'undefined' && typeof w.name === 'string' &&
-        Array.isArray(w.exercises)
-      );
-      const existing = JSON.parse(localStorage.getItem('odindva_workouts') || '[]');
+      if (!data || !Array.isArray(data.workouts)) throw new Error('bad format');
+      const incoming = data.workouts.map(w => sanitizeWorkout(w)).filter(Boolean);
+      if (incoming.length === 0) throw new Error('no workouts');
       // Merge: skip duplicates by id
-      const existingIds = new Set(existing.map(w => String(w.id)));
-      const newOnes = incoming.filter(w => !existingIds.has(String(w.id)));
-      const merged = [...newOnes, ...existing];
-      localStorage.setItem('odindva_workouts', JSON.stringify(merged));
-      state.workouts = merged;
+      const existingIds = new Set(state.workouts.map(w => String(w.id)));
+      const seen = new Set();
+      const newOnes = incoming.filter(w => {
+        const id = String(w.id);
+        if (existingIds.has(id) || seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+      state.workouts = [...newOnes, ...state.workouts];
+      saveWorkouts();
       renderHome();
       closeSettingsSheet();
       vibrate([30, 30, 30]);
+      if (newOnes.length === 0) showToast('Эти тренировки уже есть');
+      else showToast(`Добавлено: ${plural(newOnes.length, 'тренировка', 'тренировки', 'тренировок')}`);
     } catch (err) {
-      showConfirm('Ошибка: неверный формат файла', () => {});
+      showAlert('Не удалось импортировать: файл не похож на тренировку ОДИН·ДВА');
     }
   };
-  reader.onerror = () => { showConfirm('Ошибка чтения файла', () => {}); };
+  reader.onerror = () => { showAlert('Не удалось прочитать файл'); };
   reader.readAsText(file);
 }
 
@@ -1939,24 +2120,11 @@ document.getElementById('settings-import-file').addEventListener('change', (e) =
   e.target.value = '';
 });
 
-document.getElementById('btn-back-progress').addEventListener('click', () => {
-  const home = document.getElementById('screen-home');
-  const det = document.getElementById('screen-progress-detail');
-  det.classList.remove('active');
-  home.classList.remove('slide-out');
-  home.classList.add('active');
-});
+document.getElementById('btn-back-progress').addEventListener('click', handleBack);
 
 /* ===== WIRE UP BUTTONS ===== */
 document.getElementById('btn-open-create').addEventListener('click', openSettingsSheet);
-document.getElementById('btn-back-create').addEventListener('click', () => {
-  stopMusicPreview();
-  const home = document.getElementById('screen-home');
-  const create = document.getElementById('screen-create');
-  create.classList.remove('active');
-  home.classList.remove('slide-out');
-  home.classList.add('active');
-});
+document.getElementById('btn-back-create').addEventListener('click', handleBack);
 document.getElementById('btn-add-exercise').addEventListener('click', () => addExercise());
 document.getElementById('btn-save-workout').addEventListener('click', saveWorkout);
 
@@ -1969,9 +2137,23 @@ function fmtSec(s) {
 }
 
 function fmtMin(s) {
+  s = Number(s) || 0;
   const m = Math.floor(s / 60);
-  const sec = s % 60;
+  const sec = Math.floor(s % 60);
   return `${m}:${String(sec).padStart(2, '0')}`;
+}
+
+/** Склонение: pluralWord(3, 'сессия', 'сессии', 'сессий') → 'сессии'. */
+function pluralWord(n, one, few, many) {
+  n = Math.abs(Math.round(Number(n) || 0));
+  const mod10 = n % 10, mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
+  return many;
+}
+function plural(n, one, few, many) {
+  n = Math.abs(Math.round(Number(n) || 0));
+  return `${n} ${pluralWord(n, one, few, many)}`;
 }
 
 function escHtml(str) {
@@ -2057,14 +2239,19 @@ document.getElementById('install-dismiss').addEventListener('click', () => {
 
 /* ===== INIT ===== */
 function init() {
-  // installDemoMusicIfNeeded() отсюда убран: он тянул 11 МБ на первом заходе.
-  // Теперь запускается по первому жесту, см. _preUnlock().
-  // loadBeepBuffers() вызывается в unlockAudioSync() — при первом жесте пользователя.
-  // Это гарантирует создание AudioContext внутри gesture handler на iOS Safari.
+  // Демо-музыка и бипы грузятся не здесь: бипы — при первом жесте (AudioContext
+  // на iOS создаётся только внутри обработчика жеста, см. unlockAudioSync),
+  // демо — когда открыта тренировка, которой она нужна (ensureDemoMusic).
   loadWorkouts();
   cleanOrphanedMusicBlobs();
   initExerciseDragDrop();
   renderHome();
+
+  // После перезагрузки на вложенном экране мы снова на главной — запись истории
+  // от прошлой сессии больше ничему не соответствует
+  if (history.state && history.state.odindva) {
+    try { history.replaceState(null, ''); } catch {}
+  }
 
   // Hide share button only if Web Share API is completely unavailable
   if (!navigator.share) {

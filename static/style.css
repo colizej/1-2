@@ -274,7 +274,6 @@ html, body {
 .home-tagline {
   flex-shrink: 0;
   border-top: 1px solid var(--border);
-  cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -310,14 +309,21 @@ html, body {
 }
 .tagline-body li { margin-bottom: 3px; }
 
-/* always-visible peek row */
+/* always-visible peek row — кнопка, раскрывающая описание */
 .tagline-peek {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 1px;
-  padding: 5px 16px calc(4px + env(safe-area-inset-bottom, 0px));
+  width: 100%;
+  padding: 5px 16px 2px;
   text-align: center;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 8px;
 }
 .tagline-peek span {
   font-size: 10px;
@@ -338,9 +344,12 @@ html, body {
   margin-bottom: 0;
 }
 .tagline-legal {
-  font-size: 9px !important;
-  color: rgba(136, 136, 153, 0.3) !important;
-  margin-top: 2px;
+  display: block;
+  text-align: center;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: rgba(136, 136, 153, 0.3);
+  padding: 0 16px calc(4px + env(safe-area-inset-bottom, 0px));
 }
 .tagline-legal a {
   color: rgba(136, 136, 153, 0.35);
@@ -701,6 +710,10 @@ html, body {
   border-bottom: 1px solid var(--border);
   gap: 10px;
   flex-shrink: 0;
+  /* Выше .prep-overlay (z-index 10): кнопка «Стоп» должна работать и во время
+     подготовки, иначе из 30-секундного отсчёта не выйти */
+  position: relative;
+  z-index: 20;
 }
 
 .timer-header h2 { flex: 1; font-size: 17px; font-weight: 700; text-align: center; }
@@ -1875,4 +1888,46 @@ html, body {
     max-width: 480px;
     margin: 0 auto;
   }
+}
+
+/* ===== REMOVED EXERCISE (анимация ухода, строка уже не считается) ===== */
+.exercise-item.removing { pointer-events: none; }
+
+/* ===== DIALOG: нейтральная кнопка для сообщений об ошибке ===== */
+.confirm-btn-ok.confirm-btn-neutral {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.confirm-btn-ok.confirm-btn-neutral:active { background: rgba(124,111,255,0.15); }
+
+/* ===== KEYBOARD FOCUS ===== */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.workout-card:focus-visible,
+.progress-card:focus-visible,
+.circle-container:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.form-input:focus-visible,
+.exercise-input:focus-visible,
+.ex-dur-val:focus-visible,
+.ex-rest-val:focus-visible {
+  outline: none;
+}
+
+/* ===== REDUCED MOTION ===== */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .circle-pulse.beat,
+  .circle-container.hint,
+  .confetti-piece,
+  #tick-flash.active { animation: none !important; }
 }
