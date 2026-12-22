@@ -1101,6 +1101,26 @@ html, body {
   animation: slideUp 0.5s 0.6s both;
 }
 .btn-primary:active { transform: scale(0.97); opacity: 0.9; }
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  padding: 13px 40px;
+  border-radius: 30px;
+  cursor: pointer;
+  width: 100%;
+  max-width: 280px;
+  transition: transform 0.15s, background 0.15s;
+  z-index: 1;
+  animation: slideUp 0.5s 0.7s both;
+}
+.btn-secondary:active { transform: scale(0.97); background: var(--surface2); }
 
 /* ===== SCROLLBAR ===== */
 ::-webkit-scrollbar { width: 3px; }

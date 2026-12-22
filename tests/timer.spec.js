@@ -70,6 +70,28 @@ test.describe('таймер', () => {
     await expect(page.locator('.progress-header-stats')).toContainText('1 сессия');
   });
 
+  test('«Повторить» на результатах запускает ту же тренировку заново', async ({ page }) => {
+    await openApp(page);
+    await openTimer(page);
+    await startTimer(page);
+    await page.clock.runFor(19_000);
+    await expect(page.locator('#screen-results')).toHaveClass(/active/);
+
+    await page.click('#btn-results-repeat');
+    await expect(page.locator('#screen-timer')).toHaveClass(/active/);
+    await expect(page.locator('#timer-round-label')).toHaveText('Упражнение 1/2');
+    expect(await phase(page)).toBe('idle');
+
+    await startTimer(page);
+    await page.clock.runFor(19_000);
+    await expect(page.locator('#screen-results')).toHaveClass(/active/);
+    expect(await history(page)).toHaveLength(2);
+
+    // «Назад» с результатов повтора — на главную, а не в старые результаты
+    await page.goBack();
+    await expect(page.locator('#screen-home')).toHaveClass(/active/);
+  });
+
   test('пропуск фаз подряд доводит до результатов без зависаний', async ({ page }) => {
     await openApp(page);
     await openTimer(page);

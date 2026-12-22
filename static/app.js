@@ -860,6 +860,11 @@ document.getElementById('sheet-share').addEventListener('click', async () => {
 });
 
 /** Открыли сайт по ссылке с ?w= — предложить добавить тренировку. */
+/** Что делает тренировку той же самой: название, подготовка и упражнения. */
+function workoutSignature(w) {
+  return JSON.stringify([w.name, w.prepTime || 0, w.exercises.map(e => [e.name, e.duration, e.rest])]);
+}
+
 function handleShareLink() {
   let raw = null;
   try { raw = new URLSearchParams(location.search).get('w'); } catch { return; }
@@ -869,6 +874,15 @@ function handleShareLink() {
   const w = decodeShare(raw);
   if (!w) {
     showAlert('Ссылка на тренировку повреждена или устарела');
+    return;
+  }
+  // Та же тренировка уже в списке (например, второй раз нажали «Открыть в таймере»
+  // на странице с программами) — не плодим копии, а открываем её.
+  const sig = workoutSignature(w);
+  const existing = state.workouts.find(x => workoutSignature(x) === sig);
+  if (existing) {
+    openDetail(existing);
+    showToast('Эта тренировка уже в списке');
     return;
   }
   const total = (w.prepTime || 0) + w.exercises.reduce((s, ex) => s + ex.duration + ex.rest, 0);
@@ -881,6 +895,7 @@ function handleShareLink() {
       renderHome();
       track('workout_import_link', { exercises: w.exercises.length });
       vibrate([30, 30, 30]);
+      openDetail(w);
       showToast('Тренировка добавлена');
     },
     { okLabel: 'Добавить' }
@@ -2122,6 +2137,18 @@ document.getElementById('btn-skip-phase').addEventListener('click', () => {
 
 /* ===== RESULTS BACK ===== */
 document.getElementById('btn-results-home').addEventListener('click', handleBack);
+
+/** «Повторить»: та же тренировка сначала. Берём свежую копию из списка — на случай,
+ *  если её успели отредактировать в другой вкладке. */
+document.getElementById('btn-results-repeat').addEventListener('click', () => {
+  const done = timer.workout;
+  if (!done) { handleBack(); return; }
+  const w = state.workouts.find(x => String(x.id) === String(done.id)) || done;
+  stopPhaseMusic();
+  renderHome();
+  track('workout_repeat', { exercises: w.exercises.length });
+  startWorkout(w);
+});
 
 /* ===== STEPPERS ===== */
 document.querySelectorAll('.step-btn').forEach(btn => {

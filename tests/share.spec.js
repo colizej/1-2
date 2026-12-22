@@ -36,6 +36,9 @@ test.describe('ссылка на тренировку', () => {
     expect(page.url()).not.toContain('w=');
 
     await page.click('#confirm-ok');
+    // После добавления сразу открывается сама тренировка — осталось нажать «Начать»
+    await expect(page.locator('#screen-detail')).toHaveClass(/active/);
+    await expect(page.locator('#detail-title')).toHaveText('От тренера');
     await expect(page.locator('.workout-card-name')).toHaveText('От тренера');
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('odindva_workouts'))[0]);
     expect(saved.exercises).toHaveLength(2);
@@ -46,6 +49,25 @@ test.describe('ссылка на тренировку', () => {
     await page.reload();
     await expect(page.locator('#confirm-overlay')).toBeHidden();
     await expect(page.locator('.workout-card')).toHaveCount(1);
+  });
+
+  test('повторное открытие той же ссылки не создаёт копию', async ({ page }) => {
+    await page.addInitScript(() => { localStorage.setItem('odindva_consent', 'no'); localStorage.setItem('tagline-seen', '1'); });
+    await page.goto('/?w=' + encode(SHARED));
+    await page.click('#confirm-ok');
+    await expect(page.locator('#screen-detail')).toHaveClass(/active/);
+
+    await page.goto('/?w=' + encode(SHARED));
+    await expect(page.locator('#screen-detail')).toHaveClass(/active/);
+    await expect(page.locator('#detail-title')).toHaveText('От тренера');
+    await expect(page.locator('#confirm-overlay')).toBeHidden();
+    await expect(page.locator('#toast')).toContainText('уже в списке');
+    const all = await page.evaluate(() => JSON.parse(localStorage.getItem('odindva_workouts')));
+    expect(all).toHaveLength(1);
+
+    // Другая тренировка с тем же названием — уже не копия
+    await page.goto('/?w=' + encode({ ...SHARED, e: [['Бёрпи', 30, 30]] }));
+    await expect(page.locator('#confirm-ok')).toHaveText('Добавить');
   });
 
   test('«Отмена» ничего не добавляет', async ({ page }) => {
