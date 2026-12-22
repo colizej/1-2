@@ -40,6 +40,8 @@
 1-2/
 ├── index.html            # Разметка (5 экранов + bottom sheets + диалог)
 ├── intervalnyj-tajmer.html  # SEO-лендинг
+├── tabata-tajmer.html       # Контент: табата 20/10 + 3 готовые табаты
+├── intervalnaja-trenirovka-doma.html  # Контент: 3 домашние программы
 ├── privacy.html, terms.html # Политика и соглашение
 ├── sw.js                 # Service Worker (обязательно в корне; BUILD подставляет CI)
 ├── manifest.json         # PWA-манифест
@@ -47,6 +49,7 @@
 ├── static/
 │   ├── app.js            # Полная логика приложения
 │   ├── consent.js        # Баннер согласия + загрузка Метрики/GA4 (на всех страницах)
+│   ├── content.css       # Общие стили лендинга и контентных страниц
 │   └── style.css         # Все стили, CSS-переменные, анимации
 ├── icons/
 │   ├── favicon.svg       # Векторный исходник логотипа
@@ -60,6 +63,7 @@
 ├── scripts/
 │   ├── check.mjs         # Статические проверки: ссылки, JSON, SW, sitemap, robots
 │   ├── stamp.mjs         # CI: версия SW из хеша коммита, lastmod в sitemap из git
+│   ├── content-workouts.mjs  # Программы контентных страниц → ссылки «Открыть в таймере»
 │   ├── gen-og.js         # SVG → PNG: все иконки + og-image
 │   └── seo/              # Выгрузка GSC / GA4 / Метрики / Bing
 ├── tests/                # Playwright: таймер, навигация, импорт, согласие
@@ -94,7 +98,21 @@ make test           # check + Playwright (tests/*.spec.js, ~15 с)
 
 `check.mjs` ловит битые локальные ссылки, невалидный JSON (manifest, ld+json),
 файлы из `ASSETS` в `sw.js`, которых нет, страницы из sitemap, которых нет,
-счётчики, вшитые в страницу мимо `consent.js`, и запрет `/static/` в robots.
+счётчики, вшитые в страницу мимо `consent.js`, и запрет `/static/` в robots, а ещё —
+что каждая кнопка «Открыть в таймере» ведёт ровно на ссылку из `content-workouts.mjs`.
+
+### Готовые программы на контентных страницах
+
+Кнопка «Открыть в таймере» — это обычная ссылка `/?w=<base64url>`, та же, что делает
+«Поделиться ссылкой». Программы описаны один раз, в `scripts/content-workouts.mjs`;
+в HTML у кнопки стоит `data-workout="<id>"`. Поменяли программу — перегенерировать:
+
+```bash
+node scripts/content-workouts.mjs --write
+```
+
+Забыли — `check.mjs` (и CI) упадёт. Ссылки на одну и ту же программу при повторном
+открытии копию не создают: приложение узнаёт тренировку по названию и упражнениям.
 
 Тесты гоняют приложение в мобильном Chromium с остановленными часами
 (`page.clock`), поэтому 20-секундная тренировка проходит за секунду. Покрыто то,
@@ -206,7 +224,7 @@ Service Worker кладёт в precache только оболочку и чет�
 | Файл | Назначение |
 |------|-----------|
 | `robots.txt` | Разрешает всё, кроме `sw.js`, `sounds/`, `manifest.json`. `static/` открыт намеренно — Google рендерит страницу со стилями и скриптами |
-| `sitemap.xml` | Четыре записи: `/`, `/intervalnyj-tajmer.html`, `/privacy.html`, `/terms.html`; `lastmod` проставляет CI из `git log` |
+| `sitemap.xml` | Шесть записей: `/`, `/intervalnyj-tajmer.html`, `/tabata-tajmer.html`, `/intervalnaja-trenirovka-doma.html`, `/privacy.html`, `/terms.html`; `lastmod` проставляет CI из `git log` |
 | `<meta name="description">` | Ключевая фраза для поисковиков, включает интервальные, силовые, кардио, офлайн |
 | `<title>` | «ОДИН·ДВА — таймер для интервальных и круговых тренировок» |
 | `<ключ>.txt` в корне | Подтверждение домена для IndexNow — трогать нельзя |
@@ -216,7 +234,7 @@ Service Worker кладёт в precache только оболочку и чет�
 
 Google Analytics 4 (property `529871644`, поток `G-1D6J41RLMG`), Яндекс.Метрика
 (счётчик `108311751`) и Google Search Console. Счётчики подключает
-`static/consent.js` на всех четырёх страницах — **только после согласия** в баннере.
+`static/consent.js` на всех страницах — **только после согласия** в баннере.
 Решение лежит в `localStorage` (`odindva_consent`), поменять его можно кнопкой в
 `privacy.html` (`window.odindvaConsent.reset()`). С 22.12.2026 часть визитов в отчёты
 не попадает по определению — цифры «до» и «после» напрямую не сравниваются.
@@ -227,6 +245,7 @@ Google Analytics 4 (property `529871644`, поток `G-1D6J41RLMG`), Яндек
 pip3 install -r requirements-seo.txt
 
 scripts/seo/weekly.sh        # всё разом: выгрузка + разбор
+sh scripts/seo/install-launchd.sh   # то же каждый понедельник в 10:15 (launchd)
 ```
 
 Свои заходы режутся на уровне API — список стран в `scripts/seo/config.py`,

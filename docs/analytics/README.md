@@ -71,29 +71,27 @@ python3 scripts/seo/analyze.py                 # разбор: что работ
 **Сроки годности:** токен Метрики — около года, до сентября 2027. Ключ сервис-аккаунта
 Google и ключ Bing бессрочные.
 
-### Мониторинга «сам по себе» нет
+### Еженедельный запуск — launchd
 
-Скрипты запускаются руками. Пока никто не запустил, `TREND.md` не пополняется. Заготовка
-для еженедельного запуска через launchd (**не установлена**, поставить —
-`launchctl load ~/Library/LaunchAgents/ru.odin-dva.analytics.plist`):
+С 22.12.2026 замер идёт сам: агент `ru.odin-dva.analytics`, **понедельник 10:15**
+(на 15 минут позже соседнего проекта, чтобы не толкаться). Ставится и снимается одной
+командой — plist генерируется под текущий путь к репозиторию:
 
-```xml
-<!-- ~/Library/LaunchAgents/ru.odin-dva.analytics.plist — понедельник, 10:00 -->
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>Label</key><string>ru.odin-dva.analytics</string>
-  <key>WorkingDirectory</key><string>/Users/colizej/Documents/webApp/1-2</string>
-  <key>ProgramArguments</key><array>
-    <string>/Users/colizej/Documents/webApp/1-2/scripts/seo/weekly.sh</string>
-  </array>
-  <key>StartCalendarInterval</key><dict>
-    <key>Weekday</key><integer>1</integer><key>Hour</key><integer>10</integer>
-  </dict>
-  <key>StandardOutPath</key><string>/tmp/odin-dva-analytics.log</string>
-  <key>StandardErrorPath</key><string>/tmp/odin-dva-analytics.log</string>
-</dict></plist>
+```bash
+sh scripts/seo/install-launchd.sh          # поставить / переставить
+sh scripts/seo/install-launchd.sh --run    # и сразу прогнать один раз
+sh scripts/seo/install-launchd.sh --remove # снять
+launchctl print gui/$(id -u)/ru.odin-dva.analytics | grep -E 'state|last exit'
 ```
+
+Лог — `~/Library/Logs/odin-dva-analytics.log`. Подвох, из-за которого plist руками
+не работал: под launchd `PATH` короткий, и `python3` там — это `/usr/bin/python3`
+без библиотек Google. Скрипт берёт тот `python3`, что виден в терминале, проверяет,
+что библиотеки на месте, и ставит его каталог в `PATH` агента первым.
+
+Если Мак в это время спал, launchd запустит замер при пробуждении; если был
+выключен — замер пропадёт до следующего понедельника (тогда `--run` руками). После прогона в каждом `TREND.md` новая строка; колонку «Что меняли»
+заполнить руками, если на неделе что-то меняли.
 
 Понедельник выбран не случайно: GSC отдаёт данные с задержкой около трёх дней, к утру
 понедельника закрыта полная прошлая неделя.
