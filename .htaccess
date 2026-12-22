@@ -1,4 +1,8 @@
 # ОДИН·ДВА PWA — Apache config
+#
+# На GitHub Pages этот файл не действует и на сайт не выкладывается (исключён
+# в .github/workflows/pages.yml). Нужен только если сайт раздаёт собственный
+# Apache (например, с origin-сервера).
 
 # MIME types for audio
 AddType audio/mp4 .m4a

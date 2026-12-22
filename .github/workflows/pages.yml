@@ -3,11 +3,21 @@
 # Заменил встроенный («легаси») конвейер: 10.09.2026 тот перестал запускаться на
 # новые коммиты и молчал об этом — сборка числилась успешной, а на сайте висела
 # версия трёхмесячной давности. Здесь каждый деплой видно во вкладке Actions.
+#
+# Перед деплоем — проверки (scripts/check.mjs и браузерные тесты в tests/).
+# Упали — сайт не трогаем.
 name: Deploy to GitHub Pages
 
 on:
   push:
     branches: [main]
+    # Документы и аналитические скрипты на сайт не попадают — из-за них
+    # пересобирать и дёргать IndexNow незачем.
+    paths-ignore:
+      - 'docs/**'
+      - 'scripts/seo/**'
+      - 'secrets/**'
+      - '**.md'
   workflow_dispatch:
 
 permissions:
@@ -21,13 +31,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Статические проверки (ссылки, JSON, SW, sitemap)
+        run: node scripts/check.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Браузерные тесты
+        run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
+
   deploy:
+    needs: check
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # даты последних правок для sitemap берутся из git log
 
       - uses: actions/configure-pages@v5
 
@@ -40,17 +74,30 @@ jobs:
           rsync -a \
             --exclude '.git/' \
             --exclude '.github/' \
+            --exclude '.gitignore' \
+            --exclude '.htaccess' \
+            --exclude '.DS_Store' \
             --exclude 'docs/' \
             --exclude 'scripts/' \
             --exclude 'secrets/' \
+            --exclude 'tests/' \
+            --exclude 'node_modules/' \
             --exclude '__pycache__/' \
             --exclude '*.pyc' \
             --exclude '*.md' \
             --exclude 'Makefile' \
+            --exclude 'package.json' \
+            --exclude 'package-lock.json' \
+            --exclude 'playwright.config.js' \
             --exclude 'requirements-seo.txt' \
             ./ _site/
           echo "Опубликуется:"
           find _site -maxdepth 1 -mindepth 1 | sort
+
+      # Версия Service Worker = хеш коммита, lastmod в sitemap = дата последней
+      # правки каждой страницы. Руками это не поддерживается — и не надо.
+      - name: Проставить версию SW и даты в sitemap
+        run: node scripts/stamp.mjs _site "${GITHUB_SHA::8}"
 
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -67,7 +114,7 @@ jobs:
         continue-on-error: true
         run: |
           KEY=2971d4bc82bdf934ea2efdce2135f3d4
-          URLS=$(grep -oE '<loc>[^<]+</loc>' sitemap.xml | sed 's/<[^>]*>//g' \
+          URLS=$(grep -oE '<loc>[^<]+</loc>' _site/sitemap.xml | sed 's/<[^>]*>//g' \
                  | sed 's/.*/"&"/' | paste -sd, -)
           echo "Отправляю: $URLS"
           curl -sS -X POST https://api.indexnow.org/indexnow \

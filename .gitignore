@@ -12,3 +12,8 @@ docs/analytics/data/**/*.csv
 # === Python ===
 __pycache__/
 *.pyc
+
+# === Тесты (Playwright) ===
+node_modules/
+test-results/
+playwright-report/

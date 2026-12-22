@@ -1,0 +1,15 @@
+{
+  "name": "odin-dva",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ОДИН·ДВА — интервальный таймер (PWA). Сайт статический; npm нужен только для проверок и тестов.",
+  "scripts": {
+    "dev": "python3 -m http.server 8080",
+    "check": "node scripts/check.mjs",
+    "test": "playwright test",
+    "test:headed": "playwright test --headed"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.57.0"
+  }
+}
