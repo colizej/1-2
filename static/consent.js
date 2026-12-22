@@ -67,11 +67,11 @@
         'padding:14px 16px;box-shadow:0 8px 32px rgba(0,0,0,.5);' +
         'font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}' +
         '#odindva-consent p{margin:0 0 10px;color:rgba(240,240,248,.85)}' +
-        '#odindva-consent a{color:#7c6fff;text-decoration:none}' +
+        '#odindva-consent a{color:#9a90ff;text-decoration:underline;text-underline-offset:2px}' +
         '#odindva-consent .row{display:flex;gap:8px;justify-content:flex-end}' +
         '#odindva-consent button{border-radius:10px;padding:8px 14px;font:inherit;font-weight:700;cursor:pointer;' +
         'border:1px solid #ffffff1f;background:#1c1c27;color:#888899}' +
-        '#odindva-consent button.yes{background:#7c6fff;border-color:#7c6fff;color:#fff}' +
+        '#odindva-consent button.yes{background:#6a5cf0;border-color:#6a5cf0;color:#fff}' + // 4,77:1 с белым (было 3,77)
         '#odindva-consent button:focus-visible{outline:2px solid #7c6fff;outline-offset:2px}';
       document.head.appendChild(st);
     }
