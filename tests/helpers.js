@@ -36,7 +36,7 @@ export async function openApp(page, { workouts = [WORKOUT], fakeClock = true } =
   await page.waitForSelector('#screen-home.active');
   // Часы стоят: секунды таймера идут только через page.clock.runFor(). Иначе
   // реальное время прогона смешивается с перемоткой и тесты плавают.
-  if (fakeClock) await page.clock.pauseAt(new Date('2026-12-22T10:00:01'));
+  if (fakeClock) await page.clock.pauseAt(new Date('2026-12-22T10:00:10'));
 }
 
 /** Открыть меню «+» и дождаться конца анимации шторки. */

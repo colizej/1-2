@@ -772,25 +772,120 @@ function workoutExportFile(w) {
   return { blob, filename };
 }
 
+/* ===== SHARE LINK =====
+   Тренировка целиком в адресе: https://odin-dva.ru/?w=<base64url(JSON)>. Сервера
+   нет, поэтому ссылка — единственный способ передать программу так, чтобы она
+   открылась в один тап: тренер сделал, кинул в чат, у клиента появилась в списке.
+   Формат нарочно компактный (короткие ключи, упражнения — массивы): десять
+   упражнений — около 400 символов. Музыка в ссылку не попадает — только флаги. */
+const SHARE_BASE = 'https://odin-dva.ru/';
+const SHARE_MAX_URL = 6000;
+
+function _b64urlEncode(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  bytes.forEach(b => { bin += String.fromCharCode(b); });
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function _b64urlDecode(str) {
+  let b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+  while (b64.length % 4) b64 += '=';
+  const bin = atob(b64);
+  return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+}
+
+function encodeShare(w) {
+  return _b64urlEncode(JSON.stringify({
+    v: 1,
+    n: w.name,
+    p: w.prepTime,
+    e: w.exercises.map(ex => [ex.name, ex.duration, ex.rest]),
+    md: w.musicDisabled ? 1 : 0,
+    mm: [w.musicMutedWork ? 1 : 0, w.musicMutedRest ? 1 : 0, w.musicMutedFin ? 1 : 0],
+    i: w.icon,
+  }));
+}
+
+/** Разобрать параметр ?w=. Всё проходит через sanitizeWorkout — ссылке веры не больше, чем файлу. */
+function decodeShare(str) {
+  try {
+    const data = JSON.parse(_b64urlDecode(String(str)));
+    if (!data || data.v !== 1 || !Array.isArray(data.e)) return null;
+    const mm = Array.isArray(data.mm) ? data.mm : [];
+    return sanitizeWorkout({
+      id: Date.now(),
+      name: data.n,
+      prepTime: data.p,
+      exercises: data.e.map(e => Array.isArray(e) ? { name: e[0], duration: e[1], rest: e[2] } : e),
+      musicDisabled: !!data.md,
+      musicMutedWork: !!mm[0],
+      musicMutedRest: !!mm[1],
+      musicMutedFin:  !!mm[2],
+      icon: data.i,
+    });
+  } catch { return null; }
+}
+
+function buildShareUrl(w) {
+  return `${SHARE_BASE}?w=${encodeShare(w)}`;
+}
+
 document.getElementById('sheet-share').addEventListener('click', async () => {
   closeGearSheet();
   if (!detailWorkout) return;
   const w = detailWorkout;
-  const { blob, filename } = workoutExportFile(w);
-  const file = new File([blob], filename, { type: 'application/json' });
-  // Делиться есть смысл только файлом: текст со ссылкой получателю импортировать
-  // нечем. Где файлы через share не ходят (часть десктопов) — просто скачиваем.
-  if (!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] }))) {
-    exportWorkout(w);
-    showToast('Файл тренировки скачан');
+  const url = buildShareUrl(w);
+  if (url.length > SHARE_MAX_URL) {
+    showAlert('Тренировка слишком длинная для ссылки — используйте «Экспортировать»');
     return;
   }
+  track('workout_share', { exercises: w.exercises.length });
+  const text = `Тренировка «${w.name}» в ОДИН·ДВА — открой ссылку, и она появится у тебя в списке`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: `${w.name} — ОДИН·ДВА`, text, url });
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      // share не удался — падаем в буфер обмена
+    }
+  }
   try {
-    await navigator.share({ title: `${w.name} — ОДИН·ДВА`, text: `Тренировка «${w.name}»\nhttps://odin-dva.ru`, files: [file] });
-  } catch (err) {
-    if (err && err.name !== 'AbortError') exportWorkout(w); // last resort: download
+    await navigator.clipboard.writeText(url);
+    showToast('Ссылка скопирована');
+  } catch {
+    window.prompt('Скопируйте ссылку на тренировку', url);
   }
 });
+
+/** Открыли сайт по ссылке с ?w= — предложить добавить тренировку. */
+function handleShareLink() {
+  let raw = null;
+  try { raw = new URLSearchParams(location.search).get('w'); } catch { return; }
+  if (!raw) return;
+  // Адрес чистим сразу: перезагрузка не должна предлагать то же самое снова
+  try { history.replaceState(null, '', location.pathname); } catch {}
+  const w = decodeShare(raw);
+  if (!w) {
+    showAlert('Ссылка на тренировку повреждена или устарела');
+    return;
+  }
+  const total = (w.prepTime || 0) + w.exercises.reduce((s, ex) => s + ex.duration + ex.rest, 0);
+  showConfirm(
+    `Добавить тренировку «${w.name}»?\n${plural(w.exercises.length, 'упражнение', 'упражнения', 'упражнений')} · ${fmtTotalTime(total)}`,
+    () => {
+      while (state.workouts.some(x => String(x.id) === String(w.id))) w.id += 1;
+      state.workouts.unshift(w);
+      saveWorkouts();
+      renderHome();
+      track('workout_import_link', { exercises: w.exercises.length });
+      vibrate([30, 30, 30]);
+      showToast('Тренировка добавлена');
+    },
+    { okLabel: 'Добавить' }
+  );
+}
 document.getElementById('sheet-cancel').addEventListener('click', closeGearSheet);
 
 document.getElementById('sheet-delete').addEventListener('click', () => {
@@ -2253,11 +2348,7 @@ function init() {
     try { history.replaceState(null, ''); } catch {}
   }
 
-  // Hide share button only if Web Share API is completely unavailable
-  if (!navigator.share) {
-    const btn = document.getElementById('sheet-share');
-    if (btn) btn.style.display = 'none';
-  }
+  handleShareLink();
 
   // Register service worker
   if ('serviceWorker' in navigator) {
