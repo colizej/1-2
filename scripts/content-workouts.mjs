@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Готовые тренировки для контентных страниц (hiit-tajmer.html, tabata-tajmer.html,
-// intervalnaja-trenirovka-doma.html) — единственный источник правды.
+// intervalnaja-trenirovka-doma.html, tajmer-dlja-boksa.html, krugovaja-trenirovka.html) — единственный источник правды.
 //
 // Кнопка «Открыть в таймере» на странице — это ссылка /?w=<base64url>, тот же
 // формат, что делает encodeShare() в static/app.js. Руками ссылки не пишутся:
@@ -45,6 +45,44 @@ export const WORKOUTS = {
       legs[7] = [legs[7][0], 20, 60];                       // минута между блоками
       return endNow([...legs, ...alternate('Отжимания', 'Альпинист', 8, 20, 10)]);
     })(),
+  },
+
+  // --- tajmer-dlja-boksa.html ---------------------------------------------
+  'box-amateur': {
+    n: 'Бокс: 3 раунда по 3 минуты', p: 10, i: 'target',
+    e: endNow(Array.from({ length: 3 }, (_, i) => [`Раунд ${i + 1}`, 180, 60])),
+  },
+  'box-pro': {
+    n: 'Бокс: 12 раундов 3/1', p: 10, i: 'trophy',
+    e: endNow(Array.from({ length: 12 }, (_, i) => [`Раунд ${i + 1}`, 180, 60])),
+  },
+  'box-shadow': {
+    n: 'Бой с тенью: 6 раундов 2/1', p: 10, i: 'zap',
+    e: endNow([
+      'Джеб и передвижение', 'Двойка: джеб — прямой', 'Защита: уклоны и нырки',
+      'Тройка: джеб — прямой — боковой', 'Работа по корпусу', 'Свободный бой',
+    ].map(ex => [ex, 120, 60])),
+  },
+
+  // --- krugovaja-trenirovka.html -------------------------------------------
+  'circuit-start': {
+    n: 'Круговая для начала: 6 станций × 2', p: 10, i: 'sun',
+    ...circles([
+      'Приседания', 'Отжимания от стены', 'Выпады назад', 'Ягодичный мостик', 'Марш на месте', 'Планка на локтях',
+    ], 30, 30, 2, 60),
+  },
+  'circuit-full-body': {
+    n: 'Круговая на всё тело: 8 станций × 3', p: 10, i: 'activity',
+    ...circles([
+      'Приседания', 'Отжимания', 'Выпады попеременно', '«Супермен» лёжа на животе',
+      'Ягодичный мостик', 'Обратные отжимания от стула', 'Альпинист', 'Планка на локтях',
+    ], 40, 20, 3, 90),
+  },
+  'circuit-strength': {
+    n: 'Силовая круговая: 5 станций × 4', p: 10, i: 'flame',
+    ...circles([
+      'Болгарские выпады', 'Отжимания', 'Приседания с паузой внизу', 'Обратные отжимания от стула', 'Боковая планка',
+    ], 45, 15, 4, 90),
   },
 
   // --- hiit-tajmer.html ----------------------------------------------------
@@ -104,7 +142,8 @@ export const totalSec = (id) => {
   return p + one * s + (s - 1) * (sr - e[e.length - 1][2]);
 };
 
-export const CONTENT_PAGES = ['hiit-tajmer.html', 'tabata-tajmer.html', 'intervalnaja-trenirovka-doma.html'];
+export const CONTENT_PAGES = ['hiit-tajmer.html', 'tabata-tajmer.html', 'intervalnaja-trenirovka-doma.html',
+  'tajmer-dlja-boksa.html', 'krugovaja-trenirovka.html'];
 /** Где ещё стоят кнопки data-workout: блок «Готовые программы» в приложении. */
 export const LINK_PAGES = [...CONTENT_PAGES, 'index.html'];
 
