@@ -8,9 +8,12 @@
 //  - все адреса из sitemap.xml существуют
 //  - всё из ASSETS в sw.js существует
 //  - robots.txt не закрывает /static/ (Google нужен CSS/JS для рендера)
+//  - кнопки «Открыть в таймере» (data-workout) ведут ровно на ссылку из
+//    scripts/content-workouts.mjs, и каждая ?w=-ссылка разбирается
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname, resolve, relative } from 'node:path';
+import { WORKOUTS, linkFor, CONTENT_PAGES } from './content-workouts.mjs';
 
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname), '..');
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'docs', 'secrets', 'scripts', 'tests', 'test-results', 'playwright-report', '__pycache__']);
@@ -93,6 +96,33 @@ for (const m of assetsBlock.matchAll(/demo_/g)) fail(`sw.js: демо-музык
 // --- robots ----------------------------------------------------------------
 const robots = readFileSync(join(ROOT, 'robots.txt'), 'utf8');
 if (/^Disallow:\s*\/static\/?\s*$/m.test(robots)) fail('robots.txt: закрыт /static/ — Google не сможет отрендерить страницу');
+
+// --- готовые тренировки на контентных страницах ---------------------------
+const usedWorkouts = new Set();
+for (const page of CONTENT_PAGES) {
+  if (!existsSync(join(ROOT, page))) { fail(`content-workouts.mjs: страницы ${page} нет`); continue; }
+  const html = readFileSync(join(ROOT, page), 'utf8');
+  const buttons = [...html.matchAll(/<a\s[^>]*data-workout=["']([^"']+)["'][^>]*>/g)];
+  if (!buttons.length) fail(`${page}: нет ни одной кнопки data-workout`);
+  for (const [tag, id] of buttons) {
+    usedWorkouts.add(id);
+    if (!WORKOUTS[id]) { fail(`${page}: data-workout="${id}" — такой тренировки нет в content-workouts.mjs`); continue; }
+    const href = (tag.match(/\shref=["']([^"']+)["']/) || [])[1];
+    if (href !== linkFor(id)) fail(`${page}: ссылка у "${id}" устарела — запустите node scripts/content-workouts.mjs --write`);
+  }
+}
+for (const id of Object.keys(WORKOUTS)) if (!usedWorkouts.has(id)) fail(`content-workouts.mjs: тренировка "${id}" не используется ни на одной странице`);
+for (const f of htmlFiles) {
+  for (const m of readFileSync(f, 'utf8').matchAll(/\?w=([A-Za-z0-9_-]+)/g)) {
+    try {
+      const d = JSON.parse(Buffer.from(m[1], 'base64url').toString('utf8'));
+      const ok = d.v === 1 && typeof d.n === 'string' && Array.isArray(d.e) && d.e.length > 0 &&
+        d.e.every(x => Array.isArray(x) && typeof x[0] === 'string' && x[1] > 0 && x[2] >= 0);
+      if (!ok) fail(`${rel(f)}: ?w=-ссылка не по схеме (${(d.n || '?')})`);
+      if (`https://odin-dva.ru/?w=${m[1]}`.length > 6000) fail(`${rel(f)}: ?w=-ссылка длиннее 6000 символов`);
+    } catch (e) { fail(`${rel(f)}: ?w=-ссылка не разбирается — ${e.message}`); }
+  }
+}
 
 // --- итог ------------------------------------------------------------------
 if (problems.length) {
